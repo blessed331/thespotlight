@@ -92,7 +92,8 @@ const actions = {
         out.note = q.note;
       }
       if (g.status === 'leaderboard' || g.status === 'finished') {
-        const data = await sql`select name, department, score::int as score, correct::int as correct from standings(${g.id}::uuid)`;
+       // const data = await sql`select name, department, score::int as score, correct::int as correct from standings(${g.id}::uuid)`;
+                const data = await sql`select name, department, score::int as score, correct::int as correct, total_ms::int as total_ms from standings(${g.id}::uuid)`;
         out.standings = g.status === 'finished' ? data : data.slice(0, 5);
       }
       return ok(out);
@@ -102,10 +103,13 @@ const actions = {
     const meRows = await sql`select id, name from players where id = ${b.playerId}::uuid and game_id = ${g.id}`;
     const me = meRows[0];
     if (!me) return fail('Player not found.', 404);
-    const mine = await sql`select q, choice, points from answers where player_id = ${me.id}`;
+    //const mine = await sql`select q, choice, points from answers where player_id = ${me.id}`;
+        const mine = await sql`select q, choice, points, ms from answers where player_id = ${me.id}`;
     const cur = mine.find((a) => a.q === g.idx);
     out.me = { name: me.name };
     out.score = mine.reduce((s, a) => s + a.points, 0);
+    out.totalMs = mine.reduce((s, a) => s + a.ms, 0);
+    out.myMs = cur ? cur.ms : null;
     out.myChoice = cur ? cur.choice : null;
     if (g.status === 'reveal' || g.status === 'leaderboard') {
       out.correct = q.correct;
@@ -143,8 +147,8 @@ const actions = {
     if (!Number.isInteger(c) || c < 0 || c >= q.options.length) return fail('Pick one of the answers.');
     const points = c === q.correct ? score(Math.max(0, elapsed), limit) : 0;
     await sql`
-      insert into answers (game_id, player_id, q, choice, points)
-      select ${g.id}::uuid, p.id, ${g.idx}::int, ${c}::int, ${points}::int
+        insert into answers (game_id, player_id, q, choice, points, ms)
+      select ${g.id}::uuid, p.id, ${g.idx}::int, ${c}::int, ${points}::int, ${Math.max(0, Math.round(elapsed))}::int
       from players p where p.id = ${b.playerId}::uuid and p.game_id = ${g.id}::uuid
       on conflict do nothing`;
     return ok();
