@@ -1,16 +1,17 @@
 import { NextResponse } from 'next/server';
 import { randomBytes } from 'crypto';
-import { db, score, LEAD_MS, GRACE_MS } from '@/lib/server';
+import { sql, score, LEAD_MS, GRACE_MS } from '@/lib/server';
 
 export const dynamic = 'force-dynamic';
 
 const fail = (error, status = 400) => NextResponse.json({ error }, { status });
 const ok = (d = {}) => NextResponse.json(d);
 const clean = (s, n) => String(s ?? '').trim().slice(0, n);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function getGame(pin) {
-  const { data } = await db.from('games').select('*').eq('pin', String(pin)).maybeSingle();
-  return data;
+  const r = await sql`select * from games where pin = ${String(pin)}`;
+  return r[0];
 }
 
 function checkQuestions(qs) {
@@ -31,15 +32,16 @@ const actions = {
     const questions = checkQuestions(b.questions);
     if (!questions) return fail('The questions are not valid.');
     const limit = [10, 15, 20, 30, 45, 60].includes(b.limit) ? b.limit : 15;
-    await db.from('games').delete().lt('created_at', new Date(Date.now() - 3 * 864e5).toISOString());
+    const title = clean(b.title, 80) || 'The Spotlight Quiz';
+    await sql`delete from games where created_at < now() - interval '3 days'`;
     for (let i = 0; i < 8; i++) {
       const pin = String(100000 + Math.floor(Math.random() * 900000));
       const hostToken = randomBytes(12).toString('hex');
-      const { error } = await db.from('games').insert({
-        pin, title: clean(b.title, 80) || 'The Spotlight Quiz', host_token: hostToken, limit_s: limit, questions,
-      });
-      if (!error) return ok({ pin, hostToken });
-      if (error.code !== '23505') return fail(error.message, 500);
+      const r = await sql`
+        insert into games (pin, title, host_token, limit_s, questions)
+        values (${pin}, ${title}, ${hostToken}, ${limit}, ${JSON.stringify(questions)}::jsonb)
+        on conflict (pin) do nothing returning pin`;
+      if (r.length) return ok({ pin, hostToken });
     }
     return fail('Could not create a game. Try again.', 500);
   },
@@ -50,10 +52,14 @@ const actions = {
     if (g.status !== 'lobby') return fail('This game has already started.');
     const name = clean(b.name, 24);
     if (!name) return fail('Enter your name.');
-    const { data, error } = await db.from('players')
-      .insert({ game_id: g.id, name, department: clean(b.department, 24) || null }).select('id').single();
-    if (error) return fail(error.code === '23505' ? 'That name is taken. Add an initial or pick another.' : error.message);
-    return ok({ playerId: data.id });
+    const dept = clean(b.department, 24) || null;
+    try {
+      const r = await sql`insert into players (game_id, name, department) values (${g.id}, ${name}, ${dept}) returning id`;
+      return ok({ playerId: r[0].id });
+    } catch (e) {
+      if (e.code === '23505') return fail('That name is taken. Add an initial or pick another.');
+      throw e;
+    }
   },
 
   async state(b) {
@@ -64,35 +70,39 @@ const actions = {
     const live = g.status !== 'lobby' && g.status !== 'finished' && q;
     const out = {
       now: Date.now(), status: g.status, idx: g.idx, total: g.questions.length, title: g.title,
-      startsAt: g.starts_at ? Date.parse(g.starts_at) : null, limitMs: g.limit_s * 1000,
+      startsAt: g.starts_ms == null ? null : Number(g.starts_ms), limitMs: g.limit_s * 1000,
       q: live ? { text: q.q, options: q.options } : null,
     };
-    const { data: players } = await db.from('players').select('id,name,department').eq('game_id', g.id);
-    out.playerCount = players.length;
+    const cnt = await sql`select count(*)::int as n from players where game_id = ${g.id}`;
+    out.playerCount = cnt[0].n;
 
     if (host) {
       out.host = true;
-      if (g.status === 'lobby') out.players = players.map((p) => ({ name: p.name, department: p.department }));
+      if (g.status === 'lobby') {
+        out.players = await sql`select name, department from players where game_id = ${g.id} order by joined_at`;
+      }
       if (g.status === 'question') {
-        const { count } = await db.from('answers').select('*', { count: 'exact', head: true }).eq('game_id', g.id).eq('q', g.idx);
-        out.answered = count || 0;
+        const r = await sql`select count(*)::int as n from answers where game_id = ${g.id} and q = ${g.idx}`;
+        out.answered = r[0].n;
       }
       if (g.status === 'reveal') {
-        const { data } = await db.from('answers').select('choice').eq('game_id', g.id).eq('q', g.idx);
+        const data = await sql`select choice from answers where game_id = ${g.id} and q = ${g.idx}`;
         out.counts = q.options.map((_, i) => data.filter((a) => a.choice === i).length);
         out.correct = q.correct;
         out.note = q.note;
       }
       if (g.status === 'leaderboard' || g.status === 'finished') {
-        const { data } = await db.rpc('standings', { gid: g.id });
+        const data = await sql`select name, department, score::int as score, correct::int as correct from standings(${g.id}::uuid)`;
         out.standings = g.status === 'finished' ? data : data.slice(0, 5);
       }
       return ok(out);
     }
 
-    const me = players.find((p) => p.id === b.playerId);
+    if (!UUID.test(String(b.playerId))) return fail('Player not found.', 404);
+    const meRows = await sql`select id, name from players where id = ${b.playerId}::uuid and game_id = ${g.id}`;
+    const me = meRows[0];
     if (!me) return fail('Player not found.', 404);
-    const { data: mine } = await db.from('answers').select('q,choice,points').eq('player_id', me.id);
+    const mine = await sql`select q, choice, points from answers where player_id = ${me.id}`;
     const cur = mine.find((a) => a.q === g.idx);
     out.me = { name: me.name };
     out.score = mine.reduce((s, a) => s + a.points, 0);
@@ -109,28 +119,34 @@ const actions = {
     if (!g || b.hostToken !== g.host_token) return fail('Not allowed.', 403);
     if (g.status !== b.from || g.idx !== b.idx) return ok(); // already moved on
     const last = g.idx >= g.questions.length - 1;
-    let u;
-    if (g.status === 'lobby' || g.status === 'leaderboard')
-      u = { status: 'question', idx: g.idx + 1, starts_at: new Date(Date.now() + LEAD_MS).toISOString() };
-    else if (g.status === 'question') u = { status: 'reveal' };
-    else if (g.status === 'reveal') u = { status: last ? 'finished' : 'leaderboard' };
-    else return ok();
-    await db.from('games').update(u).eq('id', g.id).eq('status', g.status).eq('idx', g.idx);
+    if (g.status === 'lobby' || g.status === 'leaderboard') {
+      await sql`update games set status = 'question', idx = ${g.idx + 1}, starts_ms = ${Date.now() + LEAD_MS}
+                where id = ${g.id} and status = ${g.status} and idx = ${g.idx}`;
+    } else if (g.status === 'question') {
+      await sql`update games set status = 'reveal' where id = ${g.id} and status = ${g.status} and idx = ${g.idx}`;
+    } else if (g.status === 'reveal') {
+      const to = last ? 'finished' : 'leaderboard';
+      await sql`update games set status = ${to} where id = ${g.id} and status = ${g.status} and idx = ${g.idx}`;
+    }
     return ok();
   },
 
   async answer(b) {
     const g = await getGame(b.pin);
     if (!g || g.status !== 'question') return fail('Too late.');
+    if (!UUID.test(String(b.playerId))) return fail('Player not found.', 404);
     const q = g.questions[g.idx];
     const limit = g.limit_s * 1000;
-    const elapsed = Date.now() - Date.parse(g.starts_at);
+    const elapsed = Date.now() - Number(g.starts_ms);
     if (elapsed < -300 || elapsed > limit + GRACE_MS) return fail('Too late.');
     const c = Number(b.choice);
     if (!Number.isInteger(c) || c < 0 || c >= q.options.length) return fail('Pick one of the answers.');
     const points = c === q.correct ? score(Math.max(0, elapsed), limit) : 0;
-    const { error } = await db.from('answers').insert({ game_id: g.id, player_id: b.playerId, q: g.idx, choice: c, points });
-    if (error && error.code !== '23505') return fail('Could not save your answer.', 500);
+    await sql`
+      insert into answers (game_id, player_id, q, choice, points)
+      select ${g.id}::uuid, p.id, ${g.idx}::int, ${c}::int, ${points}::int
+      from players p where p.id = ${b.playerId}::uuid and p.game_id = ${g.id}::uuid
+      on conflict do nothing`;
     return ok();
   },
 };
