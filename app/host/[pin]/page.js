@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { api, usePoll, useNow } from '@/lib/client';
+import { api, usePoll, useNow, fmtTime } from '@/lib/client';
 
 const LET = ['A', 'B', 'C', 'D'];
 const GRACE = 800;
@@ -115,7 +115,7 @@ function Screen({ pin, token }) {
         <button className="btn" onClick={next}>Next question</button>
       </div>
       <ol className="board">{s.standings.map((p, i) => (
-        <li key={i}><span className="rank">{i + 1}</span><span className="nm">{p.name}<small className="muted" style={{ display: 'block', fontSize: 16, fontWeight: 500 }}>{[p.department, `${p.correct} correct`].filter(Boolean).join(', ')}</small></span><span className="sc">{p.score}</span></li>
+        <li key={i}><span className="rank">{i + 1}</span><span className="nm">{p.name}<small className="muted" style={{ display: 'block', fontSize: 16, fontWeight: 500 }}>{[p.department, `${p.correct} correct`, fmtTime(p.total_ms)].filter(Boolean).join(', ')}</small></span><span className="sc">{p.score}</span></li>
       ))}</ol>
     </div>
   );
@@ -124,7 +124,7 @@ function Screen({ pin, token }) {
   const order = [1, 0, 2].filter((i) => top[i]);
   const csv = () => {
     const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const rows = [['Rank', 'Name', 'Department', 'Score', 'Correct answers'], ...s.standings.map((p, i) => [i + 1, p.name, p.department, p.score, p.correct])];
+    const rows = [['Rank', 'Name', 'Department', 'Score', 'Correct answers', 'Total time (seconds)'], ...s.standings.map((p, i) => [i + 1, p.name, p.department, p.score, p.correct, (p.total_ms / 1000).toFixed(1)])];
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([rows.map((r) => r.map(esc).join(',')).join('\n')], { type: 'text/csv' }));
     a.download = `results-${pin}.csv`; a.click();
@@ -133,11 +133,11 @@ function Screen({ pin, token }) {
     <div className="wide">{head}
       <h1 className="hero" style={{ textAlign: 'center' }}>Final results</h1>
       <div className="podium">{order.map((i) => (
-        <div className="pod" key={i}><div className="who">{top[i].name}<small className="muted" style={{ display: 'block', fontSize: 16 }}>{top[i].score} pts</small></div>
+        <div className="pod" key={i}><div className="who">{top[i].name}<small className="muted" style={{ display: 'block', fontSize: 16 }}>{top[i].score} pts, {fmtTime(top[i].total_ms)}</small></div>
           <div className="blk" style={{ height: [190, 140, 100][i] }}>{i + 1}</div></div>
       ))}</div>
       <ol className="board" style={{ maxWidth: 760, margin: '0 auto' }} start={4}>{s.standings.slice(3).map((p, i) => (
-        <li key={i}><span className="rank" style={{ fontSize: 28 }}>{i + 4}</span><span className="nm" style={{ fontSize: 22 }}>{p.name}</span><span className="sc" style={{ fontSize: 28 }}>{p.score}</span></li>
+        <li key={i}><span className="rank" style={{ fontSize: 28 }}>{i + 4}</span><span className="nm" style={{ fontSize: 22 }}>{p.name}<small className="muted" style={{ display: 'block', fontSize: 15, fontWeight: 500 }}>{fmtTime(p.total_ms)}</small></span><span className="sc" style={{ fontSize: 28 }}>{p.score}</span></li>
       ))}</ol>
       <div className="row" style={{ justifyContent: 'center', margin: '30px 0' }}>
         <button className="btn ghost" onClick={csv}>Download results (CSV)</button>
