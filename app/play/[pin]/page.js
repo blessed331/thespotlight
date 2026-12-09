@@ -80,13 +80,15 @@ function Game({ pin, pid, leave }) {
     body = (
       <div className="center">
         <h1 className="big">{s.myChoice == null ? 'No answer' : right ? 'Correct' : 'Not quite'}</h1>
-        {right && <p className="lede">+{s.gained} points</p>}
-        <div className="result"><p className="muted">Your score</p><h2 className="big">{s.score}</h2></div>
+        //{right && <p className="lede">+{s.gained} points</p>}
+                  {right && <p className="lede">+{s.gained} points</p>}
+        {s.myMs != null && <p className="lede">Answered in {fmtTime(s.myMs)}</p>}
+                <div className="result"><p className="muted">Your score</p><h2 className="big">{s.score}</h2><p className="muted" style={{ marginTop: 10 }}>Total time: {fmtTime(s.totalMs)}</p></div>
         <p className="lede">Wait for the next question.</p>
       </div>
     );
   } else body = (
-    <div className="center"><h1 className="big">That’s the quiz</h1><div className="result"><p className="muted">Your final score</p><h2 className="big">{s.score}</h2></div><p className="lede">Thanks for playing, {s.me.name}. Final results are on the main screen.</p></div>
+    <div className="center"><h1 className="big">That’s the quiz</h1><div className="result"><p className="muted">Your final score</p><h2 className="big">{s.score}</h2><p className="muted" style={{ marginTop: 10 }}>Total time: {fmtTime(s.totalMs)}</p></div><p className="lede">Thanks for playing, {s.me.name}. Final results are on the main screen.</p></div>
   );
 
   return (
