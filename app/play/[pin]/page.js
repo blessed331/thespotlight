@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { api, usePoll, useNow } from '@/lib/client';
+import { api, usePoll, useNow, fmtTime } from '@/lib/client';
 
 const LET = ['A', 'B', 'C', 'D'];
 
