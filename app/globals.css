@@ -1,5 +1,6 @@
 :root{--navy:#0A1633;--panel:#101e45;--line:#26397a;--blue:#2F5BEA;--sky:#8FA8F5;--white:#F7F8FC;--black:#05070D;--muted:#9FB0E0;
---display:var(--font-display),system-ui,sans-serif;--body:var(--font-body),system-ui,sans-serif}
+/* --display:var(--font-display),system-ui,sans-serif;--body:var(--font-body),system-ui,sans-serif} */
+      --display:'Bricolage Grotesque',system-ui,sans-serif;--body:'Figtree',system-ui,sans-serif}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--navy);color:var(--white);font-family:var(--body);font-size:17px;line-height:1.5;-webkit-font-smoothing:antialiased}
 h1,h2,h3{font-family:var(--display);margin:0;line-height:1.02;letter-spacing:-.025em;font-weight:800}
