@@ -11,13 +11,14 @@ export default function Dashboard() {
   const host = useHost(router);
   const [games, setGames] = useState(null);
   const [q, setQ] = useState('');
+  const [err, setErr] = useState('');
   const [del, setDel] = useState(null);
 
-  useEffect(() => { if (host) api('games').then((r) => setGames(r.games)).catch((e) => setErr(e.message)); }, [host]);
+  useEffect(() => { if (host) api('games').then((r) => setGames(r.games || [])).catch((e) => setErr(e.message)); }, [host]);
   async function out() { await api('logout').catch(() => {}); router.push('/host/login'); }
-    async function removeGame() {
+  async function removeGame() {
     const pin = del.pin;
-    try { await api('deletegame', { pin }); setGames((l) => l.filter((g) => g.pin !== pin)); }
+    try { await api('deletegame', { pin }); setGames((l) => (l || []).filter((g) => g.pin !== pin)); }
     catch (e) { setErr(e.message); }
     setDel(null);
   }
@@ -32,7 +33,7 @@ export default function Dashboard() {
         <a className="btn fit" href="/host/new" style={{ flex: 'none' }}>Create game</a>
       </div>
       {games && games.length > 0 && <div style={{ marginTop: 22 }}><label htmlFor="s">Search by title or PIN</label><input id="s" value={q} onChange={(e) => setQ(e.target.value)} /></div>}
-            {del && (
+      {del && (
         <Modal title="Delete this game?" onClose={() => setDel(null)}>
           <p className="muted">“{del.title}” (PIN {del.pin}) will be removed along with its tickets, players and results. This can’t be undone.</p>
           <div className="row"><button className="btn ghost" onClick={() => setDel(null)}>Keep it</button><button className="btn danger" onClick={removeGame}>Delete game</button></div>
@@ -51,8 +52,8 @@ export default function Dashboard() {
           <div><h3>{g.title}</h3>
             <p className="muted" style={{ fontSize: 15 }}>PIN {g.pin}, {g.total} questions, {g.require_ticket ? `${g.tickets} tickets, ` : ''}{g.players} played, {new Date(g.created_at).toLocaleDateString()}</p></div>
           <div className="right"><Badge tone={g.status === 'finished' ? '' : 'live'}>{LABEL[g.status]}</Badge>
-                        <a className="btn sm" href={`/host/${g.pin}`}>{g.status === 'finished' ? 'View results' : 'Open'}</a>
-            <button className="btn ghost sm" onClick={() => setDel(g)}>Delete</button></div>        
+            <a className="btn sm" href={`/host/${g.pin}`}>{g.status === 'finished' ? 'View results' : 'Open'}</a>
+            <button className="btn ghost sm" onClick={() => setDel(g)}>Delete</button></div>
         </div>
       ))}</div>
     </main></div>
