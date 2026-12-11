@@ -107,6 +107,7 @@ export default function Host({ params }) {
         </div>
       </div>
 
+                  {s.total === 0 && <p className="err" role="status" style={{ marginTop: 22 }}>No questions yet. <a href={`/host/${pin}/edit`}>Add questions</a> before you start.</p>}
       <div className="stats">
         {s.requireTicket && <div className="stat"><span className="muted">Tickets claimed</span><b>{s.ticketCount}{s.ticketLimit != null ? ` of ${s.ticketLimit}` : ''}</b>
           <Badge tone={s.ticketsOpen ? 'ok' : ''}>{s.ticketsOpen ? 'Open' : 'Closed'}</Badge></div>}
@@ -116,7 +117,7 @@ export default function Host({ params }) {
 
       <div className="glass ctrl">
                 {s.lobbyOpen
-          ? <button className="btn" onClick={next} disabled={s.playerCount === 0}>Start the quiz</button>
+          ? <button className="btn" onClick={next} disabled={s.playerCount === 0 || s.total === 0}>Start the quiz</button>
           : <button className="btn" onClick={() => settings({ lobbyOpen: true })}>Open the lobby</button>}
         {s.requireTicket && <button className="btn ghost" onClick={() => settings({ ticketsOpen: !s.ticketsOpen })}>{s.ticketsOpen ? 'Close tickets' : 'Reopen tickets'}</button>}
         <button className="btn ghost" onClick={() => settings({ locked: !s.locked })}>{s.locked ? 'Unlock lobby' : 'Lock lobby'}</button>
@@ -126,7 +127,8 @@ export default function Host({ params }) {
         </span>}
         {s.requireTicket && <button className="btn ghost sm" onClick={() => copy('t', `${origin}/ticket/${pin}`)}>{copied === 't' ? 'Ticket link copied' : 'Copy ticket link'}</button>}
         <button className="btn ghost sm" onClick={() => copy('j', `${origin}/play/${pin}`)}>{copied === 'j' ? 'Join link copied' : 'Copy join link'}</button>
-      </div>
+              <a className="btn ghost sm" href={`/host/${pin}/edit`}>Edit questions</a>
+          </div>
             {!s.lobbyOpen
         ? <p className="muted" style={{ marginTop: 10 }}>The lobby is closed. Ticket holders see a countdown{s.scheduledMs ? ` to ${new Date(s.scheduledMs).toLocaleString()}` : ''} and are let in as soon as you open it.</p>
         : s.playerCount === 0 && <p className="muted" style={{ marginTop: 10 }}>You can start once at least one person is in the lobby.</p>}
