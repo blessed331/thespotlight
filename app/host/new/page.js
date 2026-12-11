@@ -16,6 +16,7 @@ export default function NewGame() {
   const [requireTicket, setRequire] = useState(true);
   const [capped, setCapped] = useState(false);
   const [cap, setCap] = useState(50);
+  const [startAt, setStartAt] = useState('');
   const [qs, setQs] = useState(SAMPLE.map((x) => ({ ...x, options: [...x.options] })));
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -37,7 +38,7 @@ export default function NewGame() {
     if (r.error) return setErr(r.error);
     setBusy(true); setErr('');
     try {
-      const { pin } = await api('create', { title, limit, questions: r.questions, requireTicket, ticketLimit: requireTicket && capped ? +cap : null });
+      const { pin } = await api('create', { title, limit, questions: r.questions, requireTicket, ticketLimit: requireTicket && capped ? +cap : null, scheduledMs: startAt ? new Date(startAt).getTime() : null });
       router.push('/host/' + pin);
     } catch (e) { setErr(e.message); setBusy(false); }
   }
@@ -55,7 +56,12 @@ export default function NewGame() {
       </div>
 
       <div className="card">
-        <div className="head">Tickets</div>
+                <div className="head">Tickets and start time</div>
+        <div style={{ marginBottom: 16, maxWidth: 320 }}>
+          <label htmlFor="st">Game start time (optional)</label>
+          <input id="st" type="datetime-local" value={startAt} onChange={(e) => setStartAt(e.target.value)} />
+          <p className="muted" style={{ fontSize: 15, marginTop: 6 }}>Ticket holders see a countdown to this time until you open the lobby.</p>
+        </div>
         <label className="check"><input type="checkbox" checked={requireTicket} onChange={(e) => setRequire(e.target.checked)} /> Players need a ticket to join</label>
         <p className="muted" style={{ margin: '6px 0 0 32px', fontSize: 15 }}>You get a ticket link to share. Tickets stay open until you close them or the game starts. You can change this from the lobby.</p>
         {requireTicket && (
