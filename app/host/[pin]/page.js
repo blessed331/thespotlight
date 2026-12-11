@@ -63,7 +63,7 @@ export default function Host({ params }) {
   });
 
   useEffect(() => {
-    const k = (e) => { if (e.code === 'Space' && s && s.status !== 'question' && s.status !== 'finished' && s.status !== 'lobby' && e.target === document.body) { e.preventDefault(); next(); } };
+    const k = (e) => { if (e.code === 'Space' && s && s.status !== 'finished' && s.status !== 'lobby' && e.target === document.body) { e.preventDefault(); next(); } };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   });
@@ -152,9 +152,9 @@ export default function Host({ params }) {
           <span />
           {!reveal && wait <= 0 && <div className="timer" role="timer" style={{ flex: 'none', fontSize: 48 }}>{Math.max(0, Math.ceil(left / 1000))}</div>}
         </div>
-        {urgent && (
+               {urgent && (
           <div className="urgent" role="timer" aria-label={`${Math.ceil(left / 1000)} seconds left`}>
-            <div style={{ textAlign: 'center' }}><div className="count">{Math.ceil(left / 1000)}</div><p className="lede" style={{ maxWidth: 'none', color: '#fff' }}>seconds left</p></div>
+            <div className="hot"><b>{Math.ceil(left / 1000)}</b><span>seconds left</span></div>
           </div>
         )}
         <h1 className="q">{s.q.text}</h1>
@@ -169,7 +169,7 @@ export default function Host({ params }) {
         {reveal && s.note && <p className="lede" style={{ marginTop: 22, maxWidth: 'none' }}>{s.note}</p>}
         <div className="foot">
           <p className="muted">{reveal ? `${total} of ${s.playerCount} answered` : `${s.answered ?? 0} of ${s.playerCount} answered`}</p>
-          <button className="btn" onClick={next}>{reveal ? (last ? 'Final results' : 'Leaderboard') : 'Lock answers now'}</button>
+          <button className="btn" onClick={next}>{reveal ? (last ? 'Final results' : 'Leaderboard') : 'End question now'}</button>
         </div>
       </div>
     );
