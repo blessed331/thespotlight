@@ -81,8 +81,10 @@ label{display:block;font-size:15px;color:var(--muted);margin:0 0 6px}
 .pod{width:min(240px,30vw);text-align:center}.pod .who{font:700 24px var(--body);margin-bottom:8px}
 .pod .blk{border-radius:var(--rm) var(--rm) 0 0;font:800 64px var(--display);padding-top:14px;color:var(--ink)}
 .p0 .blk{background:var(--gold)}.p1 .blk{background:#cfd8ea}.p2 .blk{background:#d9a06b}
-.urgent{position:fixed;inset:0;z-index:50;background:var(--mid);display:grid;place-items:center;border:16px solid var(--warn);animation:urgentpulse 1s ease-in-out infinite}
-.urgent .count{font-size:clamp(220px,52vw,620px);color:#fff}
+.urgent{position:fixed;inset:0;z-index:50;pointer-events:none;border:14px solid var(--warn);animation:urgentpulse 1s ease-in-out infinite}
+.urgent .hot{position:absolute;top:84px;right:28px;background:var(--warn);color:#fff;border-radius:var(--rm);padding:6px 24px;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.4)}
+.urgent .hot b{font:800 clamp(72px,9vw,130px) var(--display);line-height:1;display:block;font-variant-numeric:tabular-nums}
+.urgent .hot span{font-weight:700;font-size:18px}
 @keyframes urgentpulse{0%,100%{border-color:var(--warn)}50%{border-color:#7d1522}}
 /* ticket */
 .ticket{position:relative;background:var(--paper);color:var(--ink);border-radius:var(--rl);padding:26px;margin:22px 0}
