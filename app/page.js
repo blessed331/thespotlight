@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/client';
+import { Header } from '@/lib/ui';
 
 export default function Home() {
   const router = useRouter();
@@ -9,24 +10,28 @@ export default function Home() {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
-  async function join(e) {
-    e.preventDefault();
+  async function go(dest) {
     setBusy(true); setErr('');
-    try { await api('state', { pin: pin.trim() }).catch((x) => { if (x.status === 404 && /Game/.test(x.message)) throw x; }); router.push('/play/' + pin.trim()); }
-    catch { setErr('No game with that PIN. Check the number on the main screen.'); setBusy(false); }
+    try { await api('ticketinfo', { pin }); router.push(dest + pin); }
+    catch (e) { setErr(e.status === 404 ? 'No game with that PIN. Check the number on the main screen.' : e.message); setBusy(false); }
   }
 
   return (
     <main className="wrap">
-      <div className="mark">The Spotlight</div>
-      <h1 className="hero">Trivia night</h1>
-      <p className="lede">Enter the PIN on the main screen and play from your phone. No sign-up, just your name and department.</p>
-      <form onSubmit={join} className="row" style={{ marginTop: 34 }}>
-        <input inputMode="numeric" autoComplete="off" placeholder="Game PIN" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} aria-label="Game PIN" />
-        <button className="btn" disabled={pin.length < 6 || busy}>Join game</button>
-      </form>
-      {err && <p className="err">{err}</p>}
-      <p className="muted" style={{ marginTop: 40 }}>Running the quiz? <a href="/host">Set up a game</a></p>
+      <Header right={<a className="btn ghost sm" href="/host">Host sign in</a>} />
+      <h1 className="hero">Think fast.<br />Answer faster.</h1>
+      <p className="lede">Live quiz games you play from your phone. The quicker you lock in the right answer, the more you score.</p>
+      <div className="row" style={{ marginTop: 32 }}>
+        <input inputMode="numeric" autoComplete="off" placeholder="Game PIN" value={pin} maxLength={6} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} aria-label="Game PIN" />
+        <button className="btn" disabled={pin.length < 6 || busy} onClick={() => go('/play/')}>Join game</button>
+      </div>
+      <p style={{ marginTop: 14 }}><button className="btn ghost sm" disabled={pin.length < 6 || busy} onClick={() => go('/ticket/')}>Get a ticket for this game</button></p>
+      {err && <p className="err" role="alert">{err}</p>}
+      <div className="steps">
+        <div className="step"><b>1. Get a ticket</b><span className="muted">Claim your seat before the game starts.</span></div>
+        <div className="step"><b>2. Join with the PIN</b><span className="muted">Enter your ticket code when the host opens the lobby.</span></div>
+        <div className="step"><b>3. Tap to answer</b><span className="muted">Right and fast earns up to 1,000 points.</span></div>
+      </div>
     </main>
   );
 }

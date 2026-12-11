@@ -1,99 +1,133 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api, usePoll, useNow, fmtTime } from '@/lib/client';
+import { Header, Segments } from '@/lib/ui';
 
 const LET = ['A', 'B', 'C', 'D'];
 
 export default function Play({ params }) {
   const pin = params.pin;
   const [pid, setPid] = useState(undefined);
-  useEffect(() => setPid(localStorage.getItem('sl.p.' + pin) || null), [pin]);
+  useEffect(() => setPid(localStorage.getItem('qk.p.' + pin) || null), [pin]);
   if (pid === undefined) return null;
-  if (!pid) return <Join pin={pin} onJoined={(id) => { localStorage.setItem('sl.p.' + pin, id); setPid(id); }} />;
-  return <Game pin={pin} pid={pid} leave={() => { localStorage.removeItem('sl.p.' + pin); setPid(null); }} />;
+  if (!pid) return <Join pin={pin} onJoined={(id) => { localStorage.setItem('qk.p.' + pin, id); setPid(id); }} />;
+  return <Game pin={pin} pid={pid} leave={() => { localStorage.removeItem('qk.p.' + pin); setPid(null); }} />;
 }
 
 function Join({ pin, onJoined }) {
+  const [info, setInfo] = useState(null);
+  const [ticket, setTicket] = useState('');
   const [name, setName] = useState('');
   const [department, setDept] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    try { const t = JSON.parse(localStorage.getItem('qk.t.' + pin) || 'null'); if (t) setTicket(t.code); } catch {}
+    api('ticketinfo', { pin }).then(setInfo).catch((e) => setErr(e.message));
+  }, [pin]);
+
   async function go(e) {
     e.preventDefault(); setBusy(true); setErr('');
-    try { onJoined((await api('join', { pin, name, department })).playerId); }
+    try { onJoined((await api('join', { pin, ticket, name, department })).playerId); }
     catch (x) { setErr(x.message); setBusy(false); }
   }
+
+  if (!info) return <main className="wrap"><Header />{err ? <div className="center"><h1 className="big">Game not found</h1><p className="lede">{err}</p></div> : <p className="muted">Loading…</p>}</main>;
   return (
-    <main className="wrap">
-      <div className="mark">The Spotlight</div>
-      <h1 className="hero" style={{ fontSize: 'clamp(40px,11vw,72px)' }}>Join game {pin}</h1>
+    <main className="wrap" style={{ paddingBottom: 40 }}>
+      <Header />
+      <p className="muted">{info.title}, hosted by {info.host}</p>
+      <h1 className="big" style={{ margin: '6px 0 24px' }}>Join game {pin}</h1>
       <form onSubmit={go} className="stack">
-        <div><label htmlFor="n">Your name</label><input id="n" value={name} maxLength={24} onChange={(e) => setName(e.target.value)} autoComplete="given-name" /></div>
-        <div><label htmlFor="d">Department</label><input id="d" value={department} maxLength={24} onChange={(e) => setDept(e.target.value)} placeholder="e.g. Sales" /></div>
-        <button className="btn" disabled={!name.trim() || busy} style={{ width: '100%' }}>Join quiz</button>
-        {err && <p className="err">{err}</p>}
+        {info.requireTicket ? (
+          <div><label htmlFor="t">Ticket code</label>
+            <input id="t" value={ticket} maxLength={12} autoCapitalize="characters" autoComplete="off" onChange={(e) => setTicket(e.target.value.toUpperCase())} placeholder="e.g. K7M2XQ" style={{ fontSize: 24, letterSpacing: '.1em' }} /></div>
+        ) : (
+          <>
+            <div><label htmlFor="n">Your name</label><input id="n" value={name} maxLength={24} onChange={(e) => setName(e.target.value)} autoComplete="name" /></div>
+            <div><label htmlFor="d">Department</label><input id="d" value={department} maxLength={24} onChange={(e) => setDept(e.target.value)} placeholder="e.g. Sales" /></div>
+          </>
+        )}
+        <button className="btn" disabled={busy || (info.requireTicket ? ticket.length < 4 : !name.trim())} style={{ width: '100%' }}>{busy ? 'Joining…' : 'Join quiz'}</button>
+        {err && <p className="err" role="alert">{err}</p>}
+        {info.requireTicket && info.open && <p className="muted">No ticket yet? <a href={`/ticket/${pin}`}>Get one</a></p>}
       </form>
     </main>
   );
 }
 
 function Game({ pin, pid, leave }) {
-  const { data: s, error, off } = usePoll({ pin, playerId: pid }, 1000);
+  const { data: s, error, off } = usePoll({ pin, playerId: pid }, 1500);
   const now = useNow(off);
   const [picked, setPicked] = useState(null);
+  const [sending, setSending] = useState(false);
   const [msg, setMsg] = useState('');
-  useEffect(() => { setPicked(null); setMsg(''); }, [s?.idx]);
+  useEffect(() => { setPicked(null); setSending(false); setMsg(''); }, [s?.idx]);
 
   if (error && error.status === 404) return (
-    <main className="wrap center"><h1 className="big">Game not found</h1><p className="muted">This game has ended or you were removed.</p><div><button className="btn" onClick={leave}>Join again</button></div></main>
+    <main className="wrap"><Header /><div className="center"><h1 className="big">Game not found</h1><p className="lede">This game has ended or your ticket was removed.</p><div><button className="btn" onClick={leave}>Join again</button></div></div></main>
   );
-  if (!s) return <main className="wrap center"><p className="muted">Connecting…</p></main>;
-
+  if (!s) return <main className="wrap"><Header /><p className="muted" role="status">Connecting…</p></main>;
+  const offline = !!error;
   const choice = s.myChoice ?? picked;
+
   async function pick(i) {
-    setPicked(i); setMsg('');
-    try { await api('answer', { pin, playerId: pid, choice: i }); } catch (e) { setMsg(e.message); setPicked(null); }
+    if (sending || choice != null) return;
+    setPicked(i); setSending(true); setMsg('');
+    try { await api('answer', { pin, playerId: pid, choice: i }); }
+    catch (e) { setMsg(e.status ? e.message : 'No connection. Tap your answer again.'); setPicked(null); }
+    setSending(false);
   }
 
   let body;
   if (s.status === 'lobby') body = (
-    <div className="center"><h1 className="big">You’re in, {s.me.name}</h1><p className="lede">Look at the main screen. The host will start the quiz shortly.</p></div>
+    <div className="center"><h1 className="big">You’re in, {s.me.name}</h1>
+      <p className="lede">{s.playerCount} {s.playerCount === 1 ? 'player is' : 'players are'} in the lobby. Watch the main screen. The host will start the quiz.</p></div>
   );
   else if (s.status === 'question') {
-    const wait = s.startsAt - now, left = s.startsAt + s.limitMs - now;
-    if (wait > 0) body = <div className="center"><p className="muted">Question {s.idx + 1} of {s.total}</p><h1 className="count">{Math.ceil(wait / 1000)}</h1><p className="lede">Get ready</p></div>;
+    const wait = s.startsAt - now, left = s.startsAt + s.limitMs - now, hot = left <= 10000;
+    if (wait > 0) body = <div className="center"><p className="muted">Question {s.idx + 1} of {s.total}</p><div className="count" role="timer">{Math.ceil(wait / 1000)}</div><p className="lede">Get ready</p></div>;
     else if (choice != null) body = (
-      <div className="center"><p className="muted">Answer locked in</p><h1 className="big">{LET[choice]}</h1><p className="lede">Wait for the others. The result shows when time is up.</p></div>
+      <div className="center"><p className="muted">{sending ? 'Sending your answer…' : 'Answer locked in'}</p><h1 className="big">{LET[choice]}</h1>
+        <p className="lede">{sending ? 'Hold on a moment.' : 'You can’t change it now. The result shows when time is up.'}</p></div>
     );
-    else if (left <= 0) body = <div className="center"><h1 className="big">Time’s up</h1><p className="lede">Wait for the next question.</p></div>;
+    else if (left <= 0) body = <div className="center"><h1 className="big">Time’s up</h1><p className="lede">No answer recorded. Wait for the next question.</p></div>;
     else body = (
       <div className="stack">
-        <div className="bar" aria-hidden><i style={{ width: Math.max(0, left / s.limitMs) * 100 + '%' }} /></div>
-        <p className="muted">Question {s.idx + 1} of {s.total}, {Math.ceil(left / 1000)}s left</p>
-        <h2 style={{ fontSize: 28 }}>{s.q.text}</h2>
-        <div className="ans">{s.q.options.map((o, i) => <button key={i} className={`opt c${i}`} onClick={() => pick(i)}><b>{LET[i]}</b>{o}</button>)}</div>
-        {msg && <p className="err">{msg}</p>}
+        <Segments total={s.total} idx={s.idx} />
+        <div className="row" style={{ alignItems: 'center' }}>
+          <p className="muted">Question {s.idx + 1} of {s.total}{hot ? ', last 10 seconds' : ''}</p>
+          <div className={'timer' + (hot ? ' hot' : '')} role="timer" style={{ flex: 'none', textAlign: 'right' }}>{Math.max(0, Math.ceil(left / 1000))}</div>
+        </div>
+        <div className="qcard"><h2 style={{ fontSize: 26 }}>{s.q.text}</h2></div>
+        <div className="ans">{s.q.options.map((o, i) => <button key={i} className={`opt t${i}`} onClick={() => pick(i)}><b>{LET[i]}</b>{o}</button>)}</div>
+        {msg && <p className="err" role="alert">{msg}</p>}
       </div>
     );
   } else if (s.status === 'reveal' || s.status === 'leaderboard') {
-    const right = s.myChoice === s.correct;
+    const none = s.myChoice == null, right = s.myChoice === s.correct;
     body = (
-      <div className="center">
-        <h1 className="big">{s.myChoice == null ? 'No answer' : right ? 'Correct' : 'Not quite'}</h1>
-        //{right && <p className="lede">+{s.gained} points</p>}
-                  {right && <p className="lede">+{s.gained} points</p>}
-        {s.myMs != null && <p className="lede">Answered in {fmtTime(s.myMs)}</p>}
-                <div className="result"><p className="muted">Your score</p><h2 className="big">{s.score}</h2><p className="muted" style={{ marginTop: 10 }}>Total time: {fmtTime(s.totalMs)}</p></div>
-        <p className="lede">Wait for the next question.</p>
+      <div className="stack" style={{ paddingTop: 18 }}>
+        <div><span className={'badge ' + (right ? 'ok' : '')}>{none ? 'Unanswered' : right ? 'Correct' : 'Incorrect'}</span></div>
+        <h1 className="big">{none ? 'No answer' : right ? `+${s.gained} points` : 'Not this time'}</h1>
+        {s.myMs != null && <p className="lede">You answered in {fmtTime(s.myMs)}.</p>}
+        <div className="result"><p className="muted">Your score</p><h2 className="big">{s.score}</h2><p className="muted" style={{ marginTop: 8 }}>Total time: {fmtTime(s.totalMs)}</p></div>
+        <p className="lede">The host moves the game on. Wait for the next question.</p>
       </div>
     );
   } else body = (
-    <div className="center"><h1 className="big">That’s the quiz</h1><div className="result"><p className="muted">Your final score</p><h2 className="big">{s.score}</h2><p className="muted" style={{ marginTop: 10 }}>Total time: {fmtTime(s.totalMs)}</p></div><p className="lede">Thanks for playing, {s.me.name}. Final results are on the main screen.</p></div>
+    <div className="stack" style={{ paddingTop: 18 }}>
+      <h1 className="big">That’s the quiz</h1>
+      <div className="result"><p className="muted">Your final score</p><h2 className="big">{s.score}</h2><p className="muted" style={{ marginTop: 8 }}>Total time: {fmtTime(s.totalMs)}</p></div>
+      <p className="lede">Thanks for playing, {s.me.name}. Final results are on the main screen.</p>
+    </div>
   );
 
   return (
     <main className="wrap" style={{ paddingBottom: 40 }}>
-      <div className="top"><span className="mark">The Spotlight</span><span className="muted">{s.me?.name}, {s.score ?? 0} pts</span></div>
+      {offline && <div className="glass banner" role="status">Reconnecting…</div>}
+      <Header right={<span className="muted">{s.me?.name}, {s.score ?? 0} pts</span>} />
       {body}
     </main>
   );
