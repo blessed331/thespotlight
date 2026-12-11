@@ -114,12 +114,13 @@ const actions = {
     const title = clean(b.title, 80) || 'Qwik Game';
     const requireTicket = b.requireTicket !== false;
     const ticketLimit = requireTicket && b.ticketLimit ? Math.max(1, Math.floor(+b.ticketLimit) || 1) : null;
+    const sched = Number.isFinite(+b.scheduledMs) && +b.scheduledMs > 0 ? Math.floor(+b.scheduledMs) : null;
     for (let i = 0; i < 8; i++) {
       const pin = String(100000 + Math.floor(Math.random() * 900000));
       const r = await sql`
-        insert into games (host_id, pin, title, limit_s, questions, require_ticket, ticket_limit)
-        values (${ctx.host.id}, ${pin}, ${title}, ${limit}, ${JSON.stringify(questions)}::jsonb, ${requireTicket}, ${ticketLimit})
-        on conflict (pin) do nothing returning pin`;
+     insert into games (host_id, pin, title, limit_s, questions, require_ticket, ticket_limit, scheduled_ms)
+        values (${ctx.host.id}, ${pin}, ${title}, ${limit}, ${JSON.stringify(questions)}::jsonb, ${requireTicket}, ${ticketLimit}, ${sched})
+   on conflict (pin) do nothing returning pin`;
       if (r.length) return ok({ pin });
     }
     return fail('Could not create a game. Try again.', 500);
@@ -130,6 +131,7 @@ const actions = {
     if (err) return err;
     if (typeof b.ticketsOpen === 'boolean') await sql`update games set tickets_open = ${b.ticketsOpen} where id = ${g.id}`;
     if (typeof b.locked === 'boolean') await sql`update games set locked = ${b.locked} where id = ${g.id}`;
+        if (b.lobbyOpen === true) await sql`update games set lobby_open = true where id = ${g.id}`;
     if ('ticketLimit' in b) {
       const n = b.ticketLimit == null || b.ticketLimit === '' ? null : Math.max(1, Math.floor(+b.ticketLimit) || 1);
       await sql`update games set ticket_limit = ${n} where id = ${g.id}`;
@@ -139,7 +141,7 @@ const actions = {
 
   // ---------- tickets (public) ----------
   async ticketinfo(b) {
-    const r = await sql`select g.title, g.status, g.require_ticket, g.tickets_open, g.ticket_limit, g.locked, h.name as host,
+        const r = await sql`select g.title, g.status, g.require_ticket, g.tickets_open, g.ticket_limit, g.locked, g.scheduled_ms, g.lobby_open, h.name as host,
         (select count(*)::int from tickets t where t.game_id = g.id) as claimed
       from games g join hosts h on h.id = g.host_id where g.pin = ${String(b.pin)}`;
     const g = r[0];
@@ -147,7 +149,7 @@ const actions = {
     const full = g.ticket_limit != null && g.claimed >= g.ticket_limit;
     return ok({
       title: g.title, host: g.host, requireTicket: g.require_ticket, status: g.status, locked: g.locked,
-      limit: g.ticket_limit, claimed: g.claimed, full,
+           limit: g.ticket_limit, claimed: g.claimed, full, scheduledMs: g.scheduled_ms == null ? null : Number(g.scheduled_ms), lobbyOpen: g.lobby_open,
       open: g.require_ticket && g.tickets_open && g.status === 'lobby' && !full,
     });
   },
@@ -179,31 +181,37 @@ const actions = {
   },
 
   // ---------- joining ----------
-  async join(b) {
-    const g = await getGame(b.pin);
-    if (!g) return fail('No game with that PIN.', 404);
-    if (g.require_ticket) {
-      const code = clean(b.ticket, 12).toUpperCase();
-      const t = (await sql`select * from tickets where game_id = ${g.id} and code = ${code}`)[0];
-      if (!t) return fail('That ticket code was not found. Check it and try again.');
-      if (t.player_id) return ok({ playerId: t.player_id }); // coming back after a refresh
-      if (g.status !== 'lobby') return fail('This game has already started.');
-      if (g.locked) return fail('The host has locked the lobby.');
-      const p = await sql`insert into players (game_id, name, department) values (${g.id}, ${t.name}, ${t.department}) returning id`;
-      await sql`update tickets set player_id = ${p[0].id} where id = ${t.id}`;
-      return ok({ playerId: p[0].id });
-    }
-    if (g.status !== 'lobby') return fail('This game has already started.');
-    if (g.locked) return fail('The host has locked the lobby.');
-    const name = clean(b.name, 24);
-    if (!name) return fail('Enter your name.');
-    try {
-      const r = await sql`insert into players (game_id, name, department) values (${g.id}, ${name}, ${clean(b.department, 24) || null}) returning id`;
-      return ok({ playerId: r[0].id });
-    } catch (e) {
-      if (e.code === '23505') return fail('That name is taken. Add an initial or pick another.');
-      throw e;
-    }
+  // async join(b) {
+  //   const g = await getGame(b.pin);
+  //   if (!g) return fail('No game with that PIN.', 404);
+  //   if (g.require_ticket) {
+  //     const code = clean(b.ticket, 12).toUpperCase();
+  //     const t = (await sql`select * from tickets where game_id = ${g.id} and code = ${code}`)[0];
+  //     if (!t) return fail('That ticket code was not found. Check it and try again.');
+  //     if (t.player_id) return ok({ playerId: t.player_id }); // coming back after a refresh
+  //     if (g.status !== 'lobby') return fail('This game has already started.');
+  //     if (g.locked) return fail('The host has locked the lobby.');
+  //     const p = await sql`insert into players (game_id, name, department) values (${g.id}, ${t.name}, ${t.department}) returning id`;
+  //     await sql`update tickets set player_id = ${p[0].id} where id = ${t.id}`;
+  //     return ok({ playerId: p[0].id });
+  //   }
+  //   if (g.status !== 'lobby') return fail('This game has already started.');
+  //   if (g.locked) return fail('The host has locked the lobby.');
+  //   const name = clean(b.name, 24);
+  //   if (!name) return fail('Enter your name.');
+  //   try {
+  //     const r = await sql`insert into players (game_id, name, department) values (${g.id}, ${name}, ${clean(b.department, 24) || null}) returning id`;
+  //     return ok({ playerId: r[0].id });
+  //   } catch (e) {
+  //     if (e.code === '23505') return fail('That name is taken. Add an initial or pick another.');
+  //     throw e;
+  //   }
+  // },
+    async findticket(b) {
+    const code = clean(b.code, 12).toUpperCase();
+    const r = await sql`select g.pin from tickets t join games g on g.id = t.game_id where t.code = ${code}`;
+    if (!r.length) return fail('That ticket code was not found. Check it and try again.', 404);
+    return ok({ pin: r[0].pin });
   },
 
   // ---------- live game ----------
