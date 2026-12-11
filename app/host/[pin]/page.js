@@ -21,7 +21,7 @@ export default function Host({ params }) {
   const lastTick = useRef(-1);
 
   const origin = typeof window !== 'undefined' ? location.origin : '';
-  const eff = mode ?? (s?.requireTicket && s?.ticketsOpen ? 'ticket' : 'join');
+    const eff = mode ?? (s?.requireTicket && s?.ticketsOpen && !s?.lobbyOpen ? 'ticket' : 'join');
   const url = `${origin}/${eff === 'ticket' ? 'ticket' : 'play'}/${pin}`;
 
   useEffect(() => {
@@ -110,12 +110,14 @@ export default function Host({ params }) {
       <div className="stats">
         {s.requireTicket && <div className="stat"><span className="muted">Tickets claimed</span><b>{s.ticketCount}{s.ticketLimit != null ? ` of ${s.ticketLimit}` : ''}</b>
           <Badge tone={s.ticketsOpen ? 'ok' : ''}>{s.ticketsOpen ? 'Open' : 'Closed'}</Badge></div>}
-        <div className="stat"><span className="muted">In the lobby</span><b>{s.playerCount}</b><Badge tone={s.locked ? 'gold' : 'ok'}>{s.locked ? 'Locked' : 'Open to join'}</Badge></div>
+        <div className="stat"><span className="muted">In the lobby</span><b>{s.playerCount}</b><Badge tone={s.locked || !s.lobbyOpen ? 'gold' : 'ok'}>{!s.lobbyOpen ? 'Lobby closed' : s.locked ? 'Locked' : 'Open to join'}</Badge></div>
         <div className="stat"><span className="muted">Questions</span><b>{s.total}</b><span className="muted">{s.limitMs / 1000} seconds each</span></div>
       </div>
 
       <div className="glass ctrl">
-        <button className="btn" onClick={next} disabled={s.playerCount === 0}>Start the quiz</button>
+                {s.lobbyOpen
+          ? <button className="btn" onClick={next} disabled={s.playerCount === 0}>Start the quiz</button>
+          : <button className="btn" onClick={() => settings({ lobbyOpen: true })}>Open the lobby</button>}
         {s.requireTicket && <button className="btn ghost" onClick={() => settings({ ticketsOpen: !s.ticketsOpen })}>{s.ticketsOpen ? 'Close tickets' : 'Reopen tickets'}</button>}
         <button className="btn ghost" onClick={() => settings({ locked: !s.locked })}>{s.locked ? 'Unlock lobby' : 'Lock lobby'}</button>
         {s.requireTicket && <span className="row" style={{ flex: 'none', alignItems: 'center', gap: 8 }}>
@@ -125,8 +127,9 @@ export default function Host({ params }) {
         {s.requireTicket && <button className="btn ghost sm" onClick={() => copy('t', `${origin}/ticket/${pin}`)}>{copied === 't' ? 'Ticket link copied' : 'Copy ticket link'}</button>}
         <button className="btn ghost sm" onClick={() => copy('j', `${origin}/play/${pin}`)}>{copied === 'j' ? 'Join link copied' : 'Copy join link'}</button>
       </div>
-      {s.playerCount === 0 && <p className="muted" style={{ marginTop: 10 }}>You can start once at least one person is in the lobby.</p>}
-
+            {!s.lobbyOpen
+        ? <p className="muted" style={{ marginTop: 10 }}>The lobby is closed. Ticket holders see a countdown{s.scheduledMs ? ` to ${new Date(s.scheduledMs).toLocaleString()}` : ''} and are let in as soon as you open it.</p>
+        : s.playerCount === 0 && <p className="muted" style={{ marginTop: 10 }}>You can start once at least one person is in the lobby.</p>}
       <div className="foot"><p>{s.people.length === 0 ? (s.requireTicket ? 'No tickets claimed yet. Share the ticket link.' : 'Nobody has joined yet.') : <><b>{s.people.length}</b> {s.requireTicket ? (s.people.length === 1 ? 'ticket holder' : 'ticket holders') : (s.people.length === 1 ? 'player' : 'players')}</>}</p></div>
       <div className="chips">{s.people.map((p, i) => (
         <span className="tag" key={i}>{p.name}{p.department && <small>{p.department}</small>}{s.requireTicket && <Badge tone={p.joined ? 'ok' : ''}>{p.joined ? 'In lobby' : 'Has ticket'}</Badge>}</span>
