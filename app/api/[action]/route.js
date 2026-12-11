@@ -52,7 +52,7 @@ async function ownGame(b, ctx) {
 }
 
 function checkQuestions(qs) {
-  if (!Array.isArray(qs) || !qs.length || qs.length > 100) return null;
+    if (!Array.isArray(qs) || qs.length > 100) return null;
   const out = [];
   for (const x of qs) {
     const options = Array.isArray(x.options) ? x.options.map((o) => clean(o, 120)).filter(Boolean) : [];
@@ -139,6 +139,27 @@ const actions = {
     return ok();
   },
 
+  async loadquestions(b, ctx) {
+    const [g, err] = await ownGame(b, ctx);
+    if (err) return err;
+    return ok({
+      title: g.title, limit: g.limit_s, status: g.status,
+      questions: g.questions.map((x) => ({ q: x.q, options: [0, 1, 2, 3].map((i) => x.options[i] ?? ''), correct: x.correct, note: x.note || '' })),
+    });
+  },
+
+  async savequestions(b, ctx) {
+    const [g, err] = await ownGame(b, ctx);
+    if (err) return err;
+    if (g.status !== 'lobby') return fail('The game has started, so the questions are locked.');
+    const questions = checkQuestions(b.questions);
+    if (!questions) return fail('The questions are not valid.');
+    const limit = [10, 15, 20, 30, 45, 60].includes(b.limit) ? b.limit : g.limit_s;
+    const title = clean(b.title, 80) || g.title;
+    await sql`update games set questions = ${JSON.stringify(questions)}::jsonb, limit_s = ${limit}, title = ${title} where id = ${g.id}`;
+    return ok();
+  },
+  
   // ---------- tickets (public) ----------
   async ticketinfo(b) {
         const r = await sql`select g.title, g.status, g.require_ticket, g.tickets_open, g.ticket_limit, g.locked, g.scheduled_ms, g.lobby_open, h.name as host,
@@ -313,6 +334,7 @@ const actions = {
       return ok();
     }
     if (g.status !== b.from || g.idx !== b.idx) return ok(); // already moved on
+        if (g.status === 'lobby' && !g.questions.length) return fail('Add at least one question before starting.');
     const last = g.idx >= g.questions.length - 1;
     if (g.status === 'lobby' || g.status === 'leaderboard') {
       await sql`update games set status = 'question', idx = ${g.idx + 1}, starts_ms = ${Date.now() + LEAD_MS}, locked = true
