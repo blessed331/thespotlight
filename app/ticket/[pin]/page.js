@@ -37,7 +37,8 @@ export default function Ticket({ params }) {
       <div className="ticket">
         <p className="muted">{info.title}</p>
         <h2 style={{ fontSize: 34, margin: '4px 0 2px' }}>{mine.name}</h2>
-        <p className="muted">Hosted by {info.host}</p>
+                <p className="muted">Hosted by {info.host}</p>
+        {info.scheduledMs && <p className="muted">Starts {new Date(info.scheduledMs).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</p>}
         <div className="stub">
           <p className="muted">Your ticket code</p>
           <div className="code">{mine.code}</div>
@@ -45,7 +46,7 @@ export default function Ticket({ params }) {
       </div>
       <p className="lede" style={{ maxWidth: 'none' }}>Keep this code. When the host opens the lobby, enter it on the join screen with PIN {pin}.</p>
       <div className="row" style={{ marginTop: 22 }}>
-        <a className="btn" href={`/play/${pin}`}>Go to the game</a>
+                <a className="btn" href={`/play/${pin}`} onClick={() => localStorage.setItem('qk.c.' + pin, mine.code)}>Join the game</a>
         <button className="btn ghost" onClick={() => { navigator.clipboard?.writeText(mine.code); setCopied(true); }}>{copied ? 'Code copied' : 'Copy code'}</button>
       </div>
     </>
@@ -58,7 +59,8 @@ export default function Ticket({ params }) {
   else body = (
     <>
       <h1 className="big">Get your ticket</h1>
-      <p className="lede" style={{ margin: '12px 0 4px' }}>{info.title}, hosted by {info.host}.</p>
+            <p className="lede" style={{ margin: '12px 0 4px' }}>{info.title}, hosted by {info.host}.</p>
+      {info.scheduledMs && <p className="muted">Starts {new Date(info.scheduledMs).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</p>}
       <p className="muted">{info.limit != null ? `${Math.max(0, info.limit - info.claimed)} of ${info.limit} tickets left.` : `${info.claimed} ${info.claimed === 1 ? 'ticket' : 'tickets'} claimed so far.`}</p>
       <form onSubmit={claim} className="stack" style={{ marginTop: 26 }}>
         <div><label htmlFor="n">Your name</label><input id="n" value={name} maxLength={24} onChange={(e) => setName(e.target.value)} autoComplete="name" /></div>
