@@ -105,6 +105,13 @@ const actions = {
     return ok({ games: rows });
   },
 
+    async deletegame(b, ctx) {
+    const [g, err] = await ownGame(b, ctx);
+    if (err) return err;
+    await sql`delete from games where id = ${g.id}`;
+    return ok();
+  },
+
   // ---------- creating and managing a game ----------
   async create(b, ctx) {
     if (!ctx.host) return fail('Sign in to continue.', 401);
