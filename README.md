@@ -1,29 +1,20 @@
-# The Spotlight Trivia
+# Qwik, powered by The Spotlight (v2)
 
-Live, Kahoot-style trivia. The host shows a PIN and questions on the main screen; players join on their phones, tap A/B/C/D, and score up to 1,000 points per question for speed and accuracy. Players see only their own score. The leaderboard and podium are on the host screen.
+Live multiplayer quiz. Hosts sign in, create a game, share a ticket link, then run the game from the main screen. Players claim a ticket, join with the PIN and their ticket code, and answer on their phones.
 
-**Scoring** (edit in `lib/server.js`): correct within 0.15s of the answers opening = 1,000. Then a straight line down to 100 points at the end of the timer. Wrong or no answer = 0. The timer defaults to 15 seconds and the host can change it. There is a 3 second "get ready" countdown before each question so every phone has it before the clock starts.
+## Set up
+1. **Neon:** open the SQL Editor and run all of `neon/schema.sql`. It starts fresh and deletes v1 test data.
+2. **Vercel environment variables:** `DATABASE_URL` (your Neon connection string). Optional: `HOST_SIGNUP_CODE`, an invite code people must enter to create a host account. Remove the old `HOST_PASSWORD`, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` if present.
+3. Upload this folder to GitHub (replace the old files, and delete the old `supabase` folder if it is still there), then redeploy.
+4. Open `/host`, create your account, then **Create game**.
 
-## Set up (no command line needed)
+## How a game runs
+- **Before the game:** the host shares the ticket link (`/ticket/PIN`). Tickets are free and unlimited unless the host sets a limit. The host can close or reopen tickets, set or remove a limit, and lock the lobby.
+- **Game day:** players open the join link, enter their ticket code, and wait in the lobby. The host starts the quiz. After each question the host moves on manually.
+- Players see only their own score, answer time and total time. The leaderboard and podium are on the host screen only.
 
-1. **Supabase** (free): create a project at supabase.com. Open *SQL Editor*, paste the whole of `supabase/schema.sql`, and run it.
-2. In Supabase go to *Project Settings > API* and copy the **Project URL** and the **service_role** key (keep that one secret).
-3. **GitHub**: upload everything in this folder to your repository (replace the old files).
-4. **Vercel**: import the repository. Before deploying, add these Environment Variables:
-   - `SUPABASE_URL` = the Project URL
-   - `SUPABASE_SERVICE_ROLE_KEY` = the service_role key
-   - `HOST_PASSWORD` = optional. If set, hosts must enter it to open a game.
-5. Deploy. Open `/host` to run a game, and the home page is where players join.
+## Scoring (provisional)
+Maximum 1,000 points, awarded in full within 0.15s of the answers opening. Wrong or no answer is 0. **The curve between 0.15s and the deadline is a placeholder** awaiting product-owner approval: change `score()` in `lib/server.js` only. Ties are ranked by lower total answer time.
 
-## Question files
-
-Upload a CSV or JSON from the host setup page (templates are linked there), or edit questions in the browser.
-
-- CSV columns: `question, option_a, option_b, option_c, option_d, correct, note`
-- `correct` can be a letter (`B`), a number 1 to 4, or the exact answer text. Leave C and D empty for a two-answer question.
-- JSON: a list of `{ "question", "options": [...], "correct", "note" }`.
-
-## Notes
-
-- Hosts must keep the host tab open; it moves the game along. Refreshing it is fine on the same device.
-- Phones check for updates about once a second. Games older than 3 days are deleted automatically.
+## Not in this release
+Organisations, white-label branding, platform admin, and WebSocket push (phones check for updates about every 1.5 seconds, enough for roughly 100 players; rehearse first).
