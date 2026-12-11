@@ -85,7 +85,10 @@ export default function NewGame() {
 
       <div className="row" style={{ alignItems: 'center', marginTop: 34 }}>
         <h2 style={{ fontSize: 30 }}>Questions ({qs.length})</h2>
-        <button className="btn ghost sm fit" style={{ flex: 'none' }} onClick={() => setQs([...qs, blankQuestion()])}>Add question</button>
+        <span className="right" style={{ flex: 'none' }}>
+          <button className="btn ghost sm" onClick={() => setQs([])}>Clear all</button>
+          <button className="btn ghost sm" onClick={() => setQs([...qs, blankQuestion()])}>Add question</button>
+        </span>
       </div>
 
       {qs.map((x, i) => (
