@@ -181,6 +181,12 @@ const actions = {
   },
 
   // ---------- joining ----------
+     async findticket(b) {
+    const code = clean(b.code, 12).toUpperCase();
+    const r = await sql`select g.pin from tickets t join games g on g.id = t.game_id where t.code = ${code}`;
+    if (!r.length) return fail('That ticket code was not found. Check it and try again.', 404);
+    return ok({ pin: r[0].pin });
+  },
   // async join(b) {
   //   const g = await getGame(b.pin);
   //   if (!g) return fail('No game with that PIN.', 404);
@@ -207,12 +213,37 @@ const actions = {
   //     throw e;
   //   }
   // },
-    async findticket(b) {
-    const code = clean(b.code, 12).toUpperCase();
-    const r = await sql`select g.pin from tickets t join games g on g.id = t.game_id where t.code = ${code}`;
-    if (!r.length) return fail('That ticket code was not found. Check it and try again.', 404);
-    return ok({ pin: r[0].pin });
+
+
+  async join(b) {
+    const g = await getGame(b.pin);
+    if (!g) return fail('No game with that PIN.', 404);
+    if (g.require_ticket) {
+      const code = clean(b.ticket, 12).toUpperCase();
+      const t = (await sql`select * from tickets where game_id = ${g.id} and code = ${code}`)[0];
+      if (!t) return fail('That ticket code was not found. Check it and try again.');
+      if (t.player_id) return ok({ playerId: t.player_id }); // coming back after a refresh
+      if (!g.lobby_open) return ok({ waiting: true, scheduledMs: g.scheduled_ms == null ? null : Number(g.scheduled_ms), now: Date.now() });
+      if (g.status !== 'lobby') return fail('This game has already started.');
+      if (g.locked) return fail('The host has locked the lobby.');
+      const p = await sql`insert into players (game_id, name, department) values (${g.id}, ${t.name}, ${t.department}) returning id`;
+      await sql`update tickets set player_id = ${p[0].id} where id = ${t.id}`;
+      return ok({ playerId: p[0].id });
+    }
+    if (!g.lobby_open) return fail('The host has not opened the lobby yet.');
+    if (g.status !== 'lobby') return fail('This game has already started.');
+    if (g.locked) return fail('The host has locked the lobby.');
+    const name = clean(b.name, 24);
+    if (!name) return fail('Enter your name.');
+    try {
+      const r = await sql`insert into players (game_id, name, department) values (${g.id}, ${name}, ${clean(b.department, 24) || null}) returning id`;
+      return ok({ playerId: r[0].id });
+    } catch (e) {
+      if (e.code === '23505') return fail('That name is taken. Add an initial or pick another.');
+      throw e;
+    }
   },
+  
 
   // ---------- live game ----------
   async state(b, ctx) {
@@ -233,6 +264,7 @@ const actions = {
     if (host) {
       out.host = true;
       out.requireTicket = g.require_ticket; out.ticketsOpen = g.tickets_open; out.ticketLimit = g.ticket_limit; out.locked = g.locked;
+      out.lobbyOpen = g.lobby_open; out.scheduledMs = g.scheduled_ms == null ? null : Number(g.scheduled_ms);
       if (g.status === 'lobby') {
         out.people = g.require_ticket
           ? await sql`select name, department, (player_id is not null) as joined from tickets where game_id = ${g.id} order by created_at`
