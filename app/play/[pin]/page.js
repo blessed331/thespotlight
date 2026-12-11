@@ -1,6 +1,6 @@
 'use client';
-import { useEffect, useState } from 'react';
-import { api, usePoll, useNow, fmtTime } from '@/lib/client';
+import { useEffect, useRef, useState } from 'react';
+import { api, usePoll, useNow, fmtTime, fmtCountdown } from '@/lib/client';
 import { Header, Segments } from '@/lib/ui';
 
 const LET = ['A', 'B', 'C', 'D'];
@@ -21,16 +21,58 @@ function Join({ pin, onJoined }) {
   const [department, setDept] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [wait, setWait] = useState(null);
+  const auto = useRef(null);
+  const off = useRef(0);
+  const now = useNow(off);
+
+  async function tryJoin(silent, code = ticket) {
+    if (!silent) { setBusy(true); setErr(''); }
+    try {
+      const r = await api('join', { pin, ticket: code, name, department });
+      if (r.waiting) { off.current = r.now - Date.now(); setWait({ scheduledMs: r.scheduledMs }); }
+      else onJoined(r.playerId);
+    } catch (x) { if (!silent) setErr(x.message); }
+    if (!silent) setBusy(false);
+  }
 
   useEffect(() => {
-    try { const t = JSON.parse(localStorage.getItem('qk.t.' + pin) || 'null'); if (t) setTicket(t.code); } catch {}
+    const c = localStorage.getItem('qk.c.' + pin);
+    if (c) { localStorage.removeItem('qk.c.' + pin); setTicket(c); auto.current = c; }
+    else { try { const t = JSON.parse(localStorage.getItem('qk.t.' + pin) || 'null'); if (t) setTicket(t.code); } catch {} }
     api('ticketinfo', { pin }).then(setInfo).catch((e) => setErr(e.message));
   }, [pin]);
 
-  async function go(e) {
-    e.preventDefault(); setBusy(true); setErr('');
-    try { onJoined((await api('join', { pin, ticket, name, department })).playerId); }
-    catch (x) { setErr(x.message); setBusy(false); }
+  useEffect(() => { if (info && auto.current) { const c = auto.current; auto.current = null; tryJoin(false, c); } }, [info]);
+
+  // While waiting, keep checking until the host opens the lobby.
+  useEffect(() => {
+    if (!wait) return;
+    const i = setInterval(() => tryJoin(true), 3000);
+    return () => clearInterval(i);
+  }, [wait]);
+
+  if (wait) {
+    const left = wait.scheduledMs ? wait.scheduledMs - (now) : null;
+    return (
+      <main className="wrap" style={{ paddingBottom: 40 }}>
+        <Header />
+        <div className="center">
+          <div><span className="badge ok">Ticket confirmed</span></div>
+          <h1 className="big">The game hasn’t started yet</h1>
+          {left != null && left > 0 ? (
+            <>
+              <p className="lede">Starts in</p>
+              <div className="count" role="timer" style={{ fontSize: 'clamp(44px,13vw,96px)' }}>{fmtCountdown(left)}</div>
+              <p className="muted">{new Date(wait.scheduledMs).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</p>
+            </>
+          ) : (
+            <p className="lede">{left != null ? 'The start time has arrived. Waiting for the host to open the lobby.' : 'Waiting for the host to open the lobby.'}</p>
+          )}
+          <p className="muted">Keep this page open. You’ll be let in automatically.</p>
+        </div>
+      </main>
+    );
   }
 
   if (!info) return <main className="wrap"><Header />{err ? <div className="center"><h1 className="big">Game not found</h1><p className="lede">{err}</p></div> : <p className="muted">Loading…</p>}</main>;
@@ -38,8 +80,8 @@ function Join({ pin, onJoined }) {
     <main className="wrap" style={{ paddingBottom: 40 }}>
       <Header />
       <p className="muted">{info.title}, hosted by {info.host}</p>
-      <h1 className="big" style={{ margin: '6px 0 24px' }}>Join game {pin}</h1>
-      <form onSubmit={go} className="stack">
+      <h1 className="big" style={{ margin: '6px 0 24px' }}>Join game</h1>
+      <form onSubmit={(e) => { e.preventDefault(); tryJoin(false); }} className="stack">
         {info.requireTicket ? (
           <div><label htmlFor="t">Ticket code</label>
             <input id="t" value={ticket} maxLength={12} autoCapitalize="characters" autoComplete="off" onChange={(e) => setTicket(e.target.value.toUpperCase())} placeholder="e.g. K7M2XQ" style={{ fontSize: 24, letterSpacing: '.1em' }} /></div>
@@ -51,7 +93,7 @@ function Join({ pin, onJoined }) {
         )}
         <button className="btn" disabled={busy || (info.requireTicket ? ticket.length < 4 : !name.trim())} style={{ width: '100%' }}>{busy ? 'Joining…' : 'Join quiz'}</button>
         {err && <p className="err" role="alert">{err}</p>}
-        {info.requireTicket && info.open && <p className="muted">No ticket yet? <a href={`/ticket/${pin}`}>Get one</a></p>}
+        {info.requireTicket && info.open && <p className="muted">No ticket yet? <a href={`/ticket/${pin}`}>Get one first</a></p>}
       </form>
     </main>
   );
