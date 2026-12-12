@@ -3,9 +3,9 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/client';
 import { Header } from '@/lib/ui';
-import { blankQuestion, finalize, parseFile, CSV_TEMPLATE, JSON_TEMPLATE } from '@/lib/parse';
+import RoundsEditor from '@/lib/rounds';
+import { finalize, parseFile, CSV_TEMPLATE, JSON_TEMPLATE } from '@/lib/parse';
 
-const LET = ['A', 'B', 'C', 'D'];
 function download(name, text) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text])); a.download = name; a.click(); }
 
 export default function EditQuestions({ params }) {
@@ -15,26 +15,23 @@ export default function EditQuestions({ params }) {
   const [locked, setLocked] = useState(false);
   const [title, setTitle] = useState('');
   const [limit, setLimit] = useState(15);
-  const [qs, setQs] = useState([]);
+  const [qs, setQsRaw] = useState([]);
   const [err, setErr] = useState('');
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
 
+  const setQs = (v) => { setSaved(false); setQsRaw(v); };
+
   useEffect(() => {
     api('loadquestions', { pin })
-      .then((r) => { setTitle(r.title); setLimit(r.limit); setQs(r.questions); setLocked(r.status !== 'lobby'); setReady(true); })
+      .then((r) => { setTitle(r.title); setLimit(r.limit); setQsRaw(r.questions); setLocked(r.status !== 'lobby'); setReady(true); })
       .catch((e) => { if (e.status === 401) router.replace('/host/login'); else setErr(e.message); setReady(true); });
   }, [pin, router]);
 
-  const update = (fn) => { setSaved(false); setQs(fn); };
-  const edit = (i, patch) => update((l) => l.map((x, j) => (j === i ? { ...x, ...patch } : x)));
-  const setOpt = (i, k, v) => update((l) => l.map((x, j) => (j === i ? { ...x, options: x.options.map((o, m) => (m === k ? v : o)) } : x)));
-  const move = (i, d) => update((l) => { const n = [...l]; const j = i + d; if (j < 0 || j >= n.length) return l; [n[i], n[j]] = [n[j], n[i]]; return n; });
-
   async function load(file) {
     if (!file) return;
-    try { const list = parseFile(file.name, await file.text()); if (!list.length) throw new Error('empty'); update(() => list); setErr(''); }
+    try { const list = parseFile(file.name, await file.text()); if (!list.length) throw new Error('empty'); setQs(list); setErr(''); }
     catch { setErr('Could not read that file. Use the CSV or JSON template.'); }
   }
 
@@ -78,33 +75,7 @@ export default function EditQuestions({ params }) {
         Templates: <a href="#" onClick={(e) => { e.preventDefault(); download('qwik-questions.csv', CSV_TEMPLATE); }}>CSV</a> and <a href="#" onClick={(e) => { e.preventDefault(); download('qwik-questions.json', JSON_TEMPLATE); }}>JSON</a>.
       </p>
 
-      <div className="row" style={{ alignItems: 'center', marginTop: 34 }}>
-        <h2 style={{ fontSize: 30 }}>Questions ({qs.length})</h2>
-        <button className="btn ghost sm fit" style={{ flex: 'none' }} onClick={() => update((l) => [...l, blankQuestion()])}>Add question</button>
-      </div>
-      {qs.length === 0 && <div className="card"><p className="muted">No questions yet. Add one, or upload a file.</p></div>}
-
-      {qs.map((x, i) => (
-        <div className="card" key={i}>
-          <div className="head"><span>{i + 1}</span>
-            <span>
-              <button className="btn ghost sm" aria-label={`Move question ${i + 1} up`} onClick={() => move(i, -1)}>Up</button>{' '}
-              <button className="btn ghost sm" aria-label={`Move question ${i + 1} down`} onClick={() => move(i, 1)}>Down</button>{' '}
-              <button className="btn ghost sm" aria-label={`Delete question ${i + 1}`} onClick={() => update((l) => l.filter((_, j) => j !== i))}>Delete</button>
-            </span></div>
-          <label htmlFor={'q' + i}>Question</label>
-          <textarea id={'q' + i} value={x.q} onChange={(e) => edit(i, { q: e.target.value })} />
-          <p className="muted" style={{ margin: '14px 0 8px', fontSize: 15 }}>Answers. Select the correct one. Leave C and D empty for a two-answer question.</p>
-          <div className="opts">{x.options.map((o, k) => (
-            <div className="oi" key={k}>
-              <input type="radio" name={'c' + i} checked={x.correct === k} onChange={() => edit(i, { correct: k })} aria-label={`Answer ${LET[k]} is correct`} />
-              <input value={o} placeholder={`Answer ${LET[k]}`} onChange={(e) => setOpt(i, k, e.target.value)} aria-label={`Answer ${LET[k]}`} />
-            </div>
-          ))}</div>
-          <label htmlFor={'n' + i} style={{ marginTop: 14 }}>Note shown with the answer (optional)</label>
-          <input id={'n' + i} value={x.note} onChange={(e) => edit(i, { note: e.target.value })} />
-        </div>
-      ))}
+      <RoundsEditor qs={qs} setQs={setQs} />
 
       <div className="sticky">
         <span className="muted" role="status">{saved ? 'Saved. Your changes are live.' : `${qs.length} questions`}{err && <span className="err" role="alert" style={{ marginLeft: 14 }}>{err}</span>}</span>

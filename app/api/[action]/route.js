@@ -1,17 +1,20 @@
 import { NextResponse } from 'next/server';
 import { randomBytes, scryptSync, timingSafeEqual } from 'crypto';
 import { sql, score, LEAD_MS, GRACE_MS } from '@/lib/server';
+import { ROUND_PCT } from '@/lib/config';
 
 export const dynamic = 'force-dynamic';
 
 const COOKIE = 'qk_s';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const BAD_Q = 'The questions are not valid. Fill the rounds in order and give every question text and two answers.';
 
 const fail = (error, status = 400) => NextResponse.json({ error }, { status });
 const ok = (d = {}) => NextResponse.json(d);
 const clean = (s, n) => String(s ?? '').trim().slice(0, n);
 const makeCode = () => Array.from(randomBytes(6), (b) => CODE_CHARS[b % CODE_CHARS.length]).join('');
+const num = (v) => (v == null ? null : Number(v));
 
 function hashPw(pw) {
   const salt = randomBytes(16).toString('hex');
@@ -40,10 +43,11 @@ async function loginAs(host) {
 
 async function getGame(pin) {
   const r = await sql`select * from games where pin = ${String(pin)}`;
-  return r[0];
+  const g = r[0];
+  if (g) g.questions = g.questions.map((x) => ({ ...x, round: x.round || 1 })); // older games have no rounds: treat as round 1
+  return g;
 }
 
-// Returns [game, errorResponse]. Only the host who created the game passes.
 async function ownGame(b, ctx) {
   if (!ctx.host) return [null, fail('Sign in to continue.', 401)];
   const g = await getGame(b.pin);
@@ -52,15 +56,26 @@ async function ownGame(b, ctx) {
 }
 
 function checkQuestions(qs) {
-    if (!Array.isArray(qs) || qs.length > 100) return null;
+  if (!Array.isArray(qs) || qs.length > 100) return null;
   const out = [];
   for (const x of qs) {
     const options = Array.isArray(x.options) ? x.options.map((o) => clean(o, 120)).filter(Boolean) : [];
     if (!clean(x.q, 300) || options.length < 2 || options.length > 4) return null;
     if (!Number.isInteger(x.correct) || x.correct < 0 || x.correct >= options.length) return null;
-    out.push({ q: clean(x.q, 300), options, correct: x.correct, note: clean(x.note, 300) });
+    const round = Number.isInteger(x.round) && x.round >= 1 && x.round <= ROUND_PCT.length ? x.round : 1;
+    out.push({ q: clean(x.q, 300), options, correct: x.correct, note: clean(x.note, 300), round });
   }
+  out.sort((a, b) => a.round - b.round);
+  const used = [...new Set(out.map((x) => x.round))];
+  if (used.some((r, i) => r !== i + 1)) return null;
   return out;
+}
+
+// End of round r: only the top share of Round 1's players go on. Everyone else is marked out.
+async function cutRound(g, r) {
+  const c = (await sql`select count(*)::int as n, count(*) filter (where round_out is null)::int as active from players where game_id = ${g.id}`)[0];
+  const k = Math.min(c.active, Math.max(1, Math.ceil((c.n * (ROUND_PCT[r] ?? 100)) / 100)));
+  await sql`update players p set round_out = ${r} from standings(${g.id}::uuid) s where p.id = s.pid and s.pos > ${k} and p.round_out is null`;
 }
 
 const actions = {
@@ -105,7 +120,7 @@ const actions = {
     return ok({ games: rows });
   },
 
-    async deletegame(b, ctx) {
+  async deletegame(b, ctx) {
     const [g, err] = await ownGame(b, ctx);
     if (err) return err;
     await sql`delete from games where id = ${g.id}`;
@@ -116,7 +131,7 @@ const actions = {
   async create(b, ctx) {
     if (!ctx.host) return fail('Sign in to continue.', 401);
     const questions = checkQuestions(b.questions);
-    if (!questions) return fail('The questions are not valid.');
+    if (!questions) return fail(BAD_Q);
     const limit = [10, 15, 20, 30, 45, 60].includes(b.limit) ? b.limit : 15;
     const title = clean(b.title, 80) || 'Qwik Game';
     const requireTicket = b.requireTicket !== false;
@@ -125,9 +140,9 @@ const actions = {
     for (let i = 0; i < 8; i++) {
       const pin = String(100000 + Math.floor(Math.random() * 900000));
       const r = await sql`
-     insert into games (host_id, pin, title, limit_s, questions, require_ticket, ticket_limit, scheduled_ms)
+        insert into games (host_id, pin, title, limit_s, questions, require_ticket, ticket_limit, scheduled_ms)
         values (${ctx.host.id}, ${pin}, ${title}, ${limit}, ${JSON.stringify(questions)}::jsonb, ${requireTicket}, ${ticketLimit}, ${sched})
-   on conflict (pin) do nothing returning pin`;
+        on conflict (pin) do nothing returning pin`;
       if (r.length) return ok({ pin });
     }
     return fail('Could not create a game. Try again.', 500);
@@ -138,7 +153,7 @@ const actions = {
     if (err) return err;
     if (typeof b.ticketsOpen === 'boolean') await sql`update games set tickets_open = ${b.ticketsOpen} where id = ${g.id}`;
     if (typeof b.locked === 'boolean') await sql`update games set locked = ${b.locked} where id = ${g.id}`;
-        if (b.lobbyOpen === true) await sql`update games set lobby_open = true where id = ${g.id}`;
+    if (b.lobbyOpen === true) await sql`update games set lobby_open = true where id = ${g.id}`;
     if ('ticketLimit' in b) {
       const n = b.ticketLimit == null || b.ticketLimit === '' ? null : Math.max(1, Math.floor(+b.ticketLimit) || 1);
       await sql`update games set ticket_limit = ${n} where id = ${g.id}`;
@@ -151,7 +166,7 @@ const actions = {
     if (err) return err;
     return ok({
       title: g.title, limit: g.limit_s, status: g.status,
-      questions: g.questions.map((x) => ({ q: x.q, options: [0, 1, 2, 3].map((i) => x.options[i] ?? ''), correct: x.correct, note: x.note || '' })),
+      questions: g.questions.map((x) => ({ q: x.q, options: [0, 1, 2, 3].map((i) => x.options[i] ?? ''), correct: x.correct, note: x.note || '', round: x.round })),
     });
   },
 
@@ -160,16 +175,16 @@ const actions = {
     if (err) return err;
     if (g.status !== 'lobby') return fail('The game has started, so the questions are locked.');
     const questions = checkQuestions(b.questions);
-    if (!questions) return fail('The questions are not valid.');
+    if (!questions) return fail(BAD_Q);
     const limit = [10, 15, 20, 30, 45, 60].includes(b.limit) ? b.limit : g.limit_s;
     const title = clean(b.title, 80) || g.title;
     await sql`update games set questions = ${JSON.stringify(questions)}::jsonb, limit_s = ${limit}, title = ${title} where id = ${g.id}`;
     return ok();
   },
-  
+
   // ---------- tickets (public) ----------
   async ticketinfo(b) {
-        const r = await sql`select g.title, g.status, g.require_ticket, g.tickets_open, g.ticket_limit, g.locked, g.scheduled_ms, g.lobby_open, h.name as host,
+    const r = await sql`select g.title, g.status, g.require_ticket, g.tickets_open, g.ticket_limit, g.locked, g.scheduled_ms, g.lobby_open, h.name as host,
         (select count(*)::int from tickets t where t.game_id = g.id) as claimed
       from games g join hosts h on h.id = g.host_id where g.pin = ${String(b.pin)}`;
     const g = r[0];
@@ -177,7 +192,7 @@ const actions = {
     const full = g.ticket_limit != null && g.claimed >= g.ticket_limit;
     return ok({
       title: g.title, host: g.host, requireTicket: g.require_ticket, status: g.status, locked: g.locked,
-           limit: g.ticket_limit, claimed: g.claimed, full, scheduledMs: g.scheduled_ms == null ? null : Number(g.scheduled_ms), lobbyOpen: g.lobby_open,
+      limit: g.ticket_limit, claimed: g.claimed, full, scheduledMs: num(g.scheduled_ms), lobbyOpen: g.lobby_open,
       open: g.require_ticket && g.tickets_open && g.status === 'lobby' && !full,
     });
   },
@@ -208,41 +223,14 @@ const actions = {
     return fail('Could not issue a ticket. Try again.', 500);
   },
 
-  // ---------- joining ----------
-     async findticket(b) {
+  async findticket(b) {
     const code = clean(b.code, 12).toUpperCase();
     const r = await sql`select g.pin from tickets t join games g on g.id = t.game_id where t.code = ${code}`;
     if (!r.length) return fail('That ticket code was not found. Check it and try again.', 404);
     return ok({ pin: r[0].pin });
   },
-  // async join(b) {
-  //   const g = await getGame(b.pin);
-  //   if (!g) return fail('No game with that PIN.', 404);
-  //   if (g.require_ticket) {
-  //     const code = clean(b.ticket, 12).toUpperCase();
-  //     const t = (await sql`select * from tickets where game_id = ${g.id} and code = ${code}`)[0];
-  //     if (!t) return fail('That ticket code was not found. Check it and try again.');
-  //     if (t.player_id) return ok({ playerId: t.player_id }); // coming back after a refresh
-  //     if (g.status !== 'lobby') return fail('This game has already started.');
-  //     if (g.locked) return fail('The host has locked the lobby.');
-  //     const p = await sql`insert into players (game_id, name, department) values (${g.id}, ${t.name}, ${t.department}) returning id`;
-  //     await sql`update tickets set player_id = ${p[0].id} where id = ${t.id}`;
-  //     return ok({ playerId: p[0].id });
-  //   }
-  //   if (g.status !== 'lobby') return fail('This game has already started.');
-  //   if (g.locked) return fail('The host has locked the lobby.');
-  //   const name = clean(b.name, 24);
-  //   if (!name) return fail('Enter your name.');
-  //   try {
-  //     const r = await sql`insert into players (game_id, name, department) values (${g.id}, ${name}, ${clean(b.department, 24) || null}) returning id`;
-  //     return ok({ playerId: r[0].id });
-  //   } catch (e) {
-  //     if (e.code === '23505') return fail('That name is taken. Add an initial or pick another.');
-  //     throw e;
-  //   }
-  // },
 
-
+  // ---------- joining ----------
   async join(b) {
     const g = await getGame(b.pin);
     if (!g) return fail('No game with that PIN.', 404);
@@ -251,7 +239,7 @@ const actions = {
       const t = (await sql`select * from tickets where game_id = ${g.id} and code = ${code}`)[0];
       if (!t) return fail('That ticket code was not found. Check it and try again.');
       if (t.player_id) return ok({ playerId: t.player_id }); // coming back after a refresh
-      if (!g.lobby_open) return ok({ waiting: true, scheduledMs: g.scheduled_ms == null ? null : Number(g.scheduled_ms), now: Date.now() });
+      if (!g.lobby_open) return ok({ waiting: true, scheduledMs: num(g.scheduled_ms), now: Date.now() });
       if (g.status !== 'lobby') return fail('This game has already started.');
       if (g.locked) return fail('The host has locked the lobby.');
       const p = await sql`insert into players (game_id, name, department) values (${g.id}, ${t.name}, ${t.department}) returning id`;
@@ -271,7 +259,6 @@ const actions = {
       throw e;
     }
   },
-  
 
   // ---------- live game ----------
   async state(b, ctx) {
@@ -279,21 +266,31 @@ const actions = {
     if (!g) return fail('Game not found.', 404);
     const host = !!ctx.host && ctx.host.id === g.host_id;
     if (!host && !b.playerId) return fail('Sign in as the host of this game.', 403);
-    const q = g.questions[g.idx];
+    const qs = g.questions;
+    const q = qs[g.idx];
     const live = g.status !== 'lobby' && g.status !== 'finished' && q;
+    const rounds = qs.length ? qs[qs.length - 1].round : 0;
     const out = {
-      now: Date.now(), status: g.status, idx: g.idx, total: g.questions.length, title: g.title,
-      startsAt: g.starts_ms == null ? null : Number(g.starts_ms), limitMs: g.limit_s * 1000,
+      now: Date.now(), status: g.status, idx: g.idx, total: qs.length, title: g.title, rounds,
+      startsAt: num(g.starts_ms), limitMs: g.limit_s * 1000,
       q: live ? { text: q.q, options: q.options } : null,
     };
-    const cnt = await sql`select count(*)::int as n from players where game_id = ${g.id}`;
-    out.playerCount = cnt[0].n;
+    if (q) {
+      const first = qs.findIndex((x) => x.round === q.round);
+      out.round = q.round;
+      out.qn = g.idx - first + 1;
+      out.roundTotal = qs.filter((x) => x.round === q.round).length;
+    }
+    const c = (await sql`select count(*)::int as n, count(*) filter (where round_out is null)::int as active from players where game_id = ${g.id}`)[0];
+    out.playerCount = c.n;
+    out.activeCount = c.active;
 
     if (host) {
       out.host = true;
       out.requireTicket = g.require_ticket; out.ticketsOpen = g.tickets_open; out.ticketLimit = g.ticket_limit; out.locked = g.locked;
-      out.lobbyOpen = g.lobby_open; out.scheduledMs = g.scheduled_ms == null ? null : Number(g.scheduled_ms);
+      out.lobbyOpen = g.lobby_open; out.scheduledMs = num(g.scheduled_ms);
       if (g.status === 'lobby') {
+        out.roundSizes = Array.from({ length: rounds }, (_, i) => qs.filter((x) => x.round === i + 1).length);
         out.people = g.require_ticket
           ? await sql`select name, department, (player_id is not null) as joined from tickets where game_id = ${g.id} order by created_at`
           : await sql`select name, department, true as joined from players where game_id = ${g.id} order by joined_at`;
@@ -309,15 +306,16 @@ const actions = {
         out.correct = q.correct;
         out.note = q.note;
       }
-      if (g.status === 'leaderboard' || g.status === 'finished') {
-        const data = await sql`select name, department, score::int as score, correct::int as correct, total_ms::int as total_ms from standings(${g.id}::uuid)`;
-        out.standings = g.status === 'finished' ? data : data.slice(0, 5);
+      if (g.status === 'leaderboard' || g.status === 'roundend' || g.status === 'finished') {
+        const data = await sql`select name, department, score::int as score, correct::int as correct, total_ms::int as total_ms, round_out, pos::int as pos from standings(${g.id}::uuid)`;
+        out.standings = g.status === 'leaderboard' ? data.slice(0, 5) : data;
+        if (g.status === 'roundend') out.through = data.filter((p) => p.round_out == null).length;
       }
       return ok(out);
     }
 
     if (!UUID.test(String(b.playerId))) return fail('Player not found.', 404);
-    const me = (await sql`select id, name from players where id = ${b.playerId}::uuid and game_id = ${g.id}`)[0];
+    const me = (await sql`select id, name, round_out from players where id = ${b.playerId}::uuid and game_id = ${g.id}`)[0];
     if (!me) return fail('Player not found.', 404);
     const mine = await sql`select q, choice, points, ms from answers where player_id = ${me.id}`;
     const cur = mine.find((a) => a.q === g.idx);
@@ -326,9 +324,16 @@ const actions = {
     out.totalMs = mine.reduce((s, a) => s + a.ms, 0);
     out.myChoice = cur ? cur.choice : null;
     out.myMs = cur ? cur.ms : null;
+    out.outAfter = me.round_out; // null = still in the game
     if (g.status === 'reveal' || g.status === 'leaderboard') {
       out.correct = q.correct;
       out.gained = cur ? cur.points : 0;
+    }
+    if (g.status === 'roundend') {
+      // Rank is shown after rounds that lead to another round, so players know if they qualified.
+      const r = await sql`select pos::int as pos from standings(${g.id}::uuid) where pid = ${me.id}::uuid`;
+      out.pos = r[0]?.pos;
+      out.through = me.round_out == null;
     }
     return ok(out);
   },
@@ -341,16 +346,19 @@ const actions = {
       return ok();
     }
     if (g.status !== b.from || g.idx !== b.idx) return ok(); // already moved on
-        if (g.status === 'lobby' && !g.questions.length) return fail('Add at least one question before starting.');
+    if (g.status === 'lobby' && !g.questions.length) return fail('Add at least one question before starting.');
     const last = g.idx >= g.questions.length - 1;
-    if (g.status === 'lobby' || g.status === 'leaderboard') {
+    if (g.status === 'lobby' || g.status === 'leaderboard' || g.status === 'roundend') {
       await sql`update games set status = 'question', idx = ${g.idx + 1}, starts_ms = ${Date.now() + LEAD_MS}, locked = true
                 where id = ${g.id} and status = ${g.status} and idx = ${g.idx}`;
     } else if (g.status === 'question') {
       await sql`update games set status = 'reveal' where id = ${g.id} and status = ${g.status} and idx = ${g.idx}`;
     } else if (g.status === 'reveal') {
-      const to = last ? 'finished' : 'leaderboard';
-      await sql`update games set status = ${to} where id = ${g.id} and status = ${g.status} and idx = ${g.idx}`;
+      const round = g.questions[g.idx].round;
+      const endOfRound = !last && g.questions[g.idx + 1].round !== round;
+      const to = last ? 'finished' : endOfRound ? 'roundend' : 'leaderboard';
+      const u = await sql`update games set status = ${to} where id = ${g.id} and status = ${g.status} and idx = ${g.idx} returning id`;
+      if (u.length && to === 'roundend') await cutRound(g, round);
     }
     return ok();
   },
@@ -369,7 +377,7 @@ const actions = {
     await sql`
       insert into answers (game_id, player_id, q, choice, points, ms)
       select ${g.id}::uuid, p.id, ${g.idx}::int, ${c}::int, ${points}::int, ${Math.max(0, Math.round(elapsed))}::int
-      from players p where p.id = ${b.playerId}::uuid and p.game_id = ${g.id}::uuid
+      from players p where p.id = ${b.playerId}::uuid and p.game_id = ${g.id}::uuid and p.round_out is null
       on conflict do nothing`;
     return ok();
   },

@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { api, useHost } from '@/lib/client';
 import { Header, Badge, Modal } from '@/lib/ui';
 
-const LABEL = { lobby: 'In the lobby', question: 'Live', reveal: 'Live', leaderboard: 'Live', finished: 'Finished' };
+const LABEL = { lobby: 'In the lobby', question: 'Live', reveal: 'Live', leaderboard: 'Live', roundend: 'Live', finished: 'Finished' };
 
 export default function Dashboard() {
   const router = useRouter();
