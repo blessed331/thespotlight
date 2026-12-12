@@ -12,6 +12,7 @@ export default function Ticket({ params }) {
   const [department, setDept] = useState('');
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [recover, setRecover] = useState(false);
 
   useEffect(() => {
     try { const t = JSON.parse(localStorage.getItem('qk.t.' + pin) || 'null'); if (t) setMine(t); } catch {}
@@ -24,6 +25,16 @@ export default function Ticket({ params }) {
       const t = await api('claim', { pin, name, department });
       localStorage.setItem('qk.t.' + pin, JSON.stringify(t));
       setMine(t);
+    } catch (x) { setErr(x.message); }
+    setBusy(false);
+  }
+
+  async function recoverIt(e) {
+    e.preventDefault(); setBusy(true); setErr('');
+    try {
+      const t = await api('recoverticket', { pin, name, department });
+      localStorage.setItem('qk.t.' + pin, JSON.stringify(t));
+      setMine(t); setRecover(false);
     } catch (x) { setErr(x.message); }
     setBusy(false);
   }
@@ -51,10 +62,24 @@ export default function Ticket({ params }) {
       </div>
     </>
   );
+  else if (recover) body = (
+    <>
+      <h1 className="big">Find my ticket</h1>
+      <p className="lede" style={{ margin: '12px 0 4px' }}>Enter the name and department you used when you got your ticket.</p>
+      <form onSubmit={recoverIt} className="stack" style={{ marginTop: 26 }}>
+        <div><label htmlFor="rn">Your name</label><input id="rn" value={name} maxLength={24} onChange={(e) => setName(e.target.value)} autoComplete="name" /></div>
+        <div><label htmlFor="rd">Department</label><input id="rd" value={department} maxLength={24} onChange={(e) => setDept(e.target.value)} placeholder="Leave empty if you gave none" /></div>
+        <button className="btn" disabled={!name.trim() || busy} style={{ width: '100%' }}>{busy ? 'Looking…' : 'Show my ticket'}</button>
+        {err && <p className="err" role="alert">{err}</p>}
+        <button type="button" className="btn ghost" onClick={() => { setRecover(false); setErr(''); }}>Back</button>
+      </form>
+    </>
+  );
   else if (!info.requireTicket) body = <div className="center"><h1 className="big">No ticket needed</h1><p className="lede">This game is open. Join with PIN {pin} when the host starts the lobby.</p><div><a className="btn" href={`/play/${pin}`}>Join with PIN</a></div></div>;
   else if (!info.open) body = (
     <div className="center"><h1 className="big">{info.full ? 'All tickets taken' : 'Tickets are closed'}</h1>
-      <p className="lede">{info.full ? 'Every seat for this game has been claimed.' : 'The host is not issuing tickets for this game right now.'}</p></div>
+      <p className="lede">{info.full ? 'Every seat for this game has been claimed.' : 'The host is not issuing tickets for this game right now.'}</p>
+      <div><button className="btn ghost" onClick={() => { setRecover(true); setErr(''); }}>Already have a ticket? Find it</button></div></div>
   );
   else body = (
     <>
@@ -67,6 +92,7 @@ export default function Ticket({ params }) {
         <div><label htmlFor="d">Department</label><input id="d" value={department} maxLength={24} onChange={(e) => setDept(e.target.value)} placeholder="e.g. Sales" /></div>
         <button className="btn" disabled={!name.trim() || busy} style={{ width: '100%' }}>{busy ? 'Getting your ticket…' : 'Get my ticket'}</button>
         {err && <p className="err" role="alert">{err}</p>}
+        <button type="button" className="btn ghost" onClick={() => { setRecover(true); setErr(''); }}>Already have a ticket? Find it</button>
       </form>
     </>
   );

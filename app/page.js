@@ -51,6 +51,7 @@ export default function Home() {
           <button className="btn ghost" disabled={code.trim().length < 4 || busy === 'j'}>Join game</button>
         </div>
         {err.j && <p className="err" role="alert">{err.j}</p>}
+        <p className="muted" style={{ marginTop: 12 }}>Lost your code? Enter the game PIN above and tap Get ticket, then choose “Already have a ticket? Find it”.</p>
       </form>
     </main>
   );

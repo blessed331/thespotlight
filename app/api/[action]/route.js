@@ -223,6 +223,19 @@ const actions = {
     return fail('Could not issue a ticket. Try again.', 500);
   },
 
+  // Lost your code (closed the tab, cleared storage, new phone)? Name, plus department if the ticket has one, gets it back.
+  async recoverticket(b) {
+    const g = await getGame(b.pin);
+    if (!g) return fail('No game with that PIN.', 404);
+    const name = clean(b.name, 24).toLowerCase();
+    const dept = clean(b.department, 24).toLowerCase();
+    const NOPE = 'No ticket matches those details. Use the exact name and department you signed up with, or ask the host, who can see every ticket code.';
+    if (!name) return fail(NOPE, 404);
+    const t = (await sql`select code, name, department from tickets where game_id = ${g.id} and lower(name) = ${name}`)[0];
+    if (!t || (t.department && t.department.toLowerCase() !== dept)) return fail(NOPE, 404);
+    return ok({ code: t.code, name: t.name, title: g.title });
+  },
+
   async findticket(b) {
     const code = clean(b.code, 12).toUpperCase();
     const r = await sql`select g.pin from tickets t join games g on g.id = t.game_id where t.code = ${code}`;
@@ -292,7 +305,7 @@ const actions = {
       if (g.status === 'lobby') {
         out.roundSizes = Array.from({ length: rounds }, (_, i) => qs.filter((x) => x.round === i + 1).length);
         out.people = g.require_ticket
-          ? await sql`select name, department, (player_id is not null) as joined from tickets where game_id = ${g.id} order by created_at`
+          ? await sql`select name, department, code, (player_id is not null) as joined from tickets where game_id = ${g.id} order by created_at`
           : await sql`select name, department, true as joined from players where game_id = ${g.id} order by joined_at`;
         out.ticketCount = g.require_ticket ? out.people.length : 0;
       }

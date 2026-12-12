@@ -16,6 +16,7 @@ export default function Host({ params }) {
   const [qr, setQr] = useState('');
   const [copied, setCopied] = useState('');
   const [cap, setCap] = useState('');
+  const [find, setFind] = useState('');
   const [confirmEnd, setConfirmEnd] = useState(false);
   const sent = useRef('');
   const audio = useRef(null);
@@ -141,8 +142,9 @@ export default function Host({ params }) {
         : s.playerCount === 0 && <p className="muted" style={{ marginTop: 10 }}>You can start once at least one person is in the lobby.</p>}
 
       <div className="foot"><p>{s.people.length === 0 ? (s.requireTicket ? 'No tickets claimed yet. Share the ticket link.' : 'Nobody has joined yet.') : <><b>{s.people.length}</b> {s.requireTicket ? (s.people.length === 1 ? 'ticket holder' : 'ticket holders') : (s.people.length === 1 ? 'player' : 'players')}</>}</p></div>
-      <div className="chips">{s.people.map((p, i) => (
-        <span className="tag" key={i}>{p.name}{p.department && <small>{p.department}</small>}{s.requireTicket && <Badge tone={p.joined ? 'ok' : ''}>{p.joined ? 'In lobby' : 'Has ticket'}</Badge>}</span>
+      {s.requireTicket && s.people.length > 8 && <input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search by name, department or code" aria-label="Search tickets" style={{ margin: '12px 0 0', maxWidth: 420 }} />}
+      <div className="chips">{s.people.filter((p) => !find || [p.name, p.department, p.code].some((v) => (v || '').toLowerCase().includes(find.trim().toLowerCase()))).map((p, i) => (
+        <span className="tag" key={i}>{p.name}{p.department && <small>{p.department}</small>}{p.code && <code style={{ fontWeight: 800, letterSpacing: '.08em', userSelect: 'all' }}>{p.code}</code>}{s.requireTicket && <Badge tone={p.joined ? 'ok' : ''}>{p.joined ? 'In lobby' : 'Has ticket'}</Badge>}</span>
       ))}</div>
     </div>
   );
